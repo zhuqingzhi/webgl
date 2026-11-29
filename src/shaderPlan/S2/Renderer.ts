@@ -216,6 +216,13 @@ export class Renderer {
         mat.uniforms['uHasIrradianceMap'] = !!mat.irradianceMap
         mat.uniforms['uIrradianceMap'] = unit++
 
+        if (!!mat.prefilteredMap) {
+            this.gl.activeTexture(this.gl.TEXTURE0 + unit)
+            this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, mat.prefilteredMap)
+        }
+        mat.uniforms['uHasPrefilteredMap'] = !!mat.prefilteredMap
+        mat.uniforms['uPrefilteredMap'] = unit++
+
         if (mat.normalMap) {
             mat.normalMap.init(this.gl, unit)
             mat.normalMap.bind(this.gl, unit)

@@ -400,10 +400,12 @@ vec3 faceToDirection(int face, vec2 uv) {
 }
 
 // 从N构造切线空间
-void buildBasis(vec3 N,out vec3 T,out vec3 B){
-    vec3 up=abs(N.y)<0.999?vec3(0,1,0):vec3(1,0,0);
-    T=normalize(cross(up,N));
-    B=normalize(cross(N,T));
+void buildBasis(vec3 N, out vec3 T, out vec3 B) {
+    float s = N.z >= 0.0 ? 1.0 : -1.0;
+    float a = -1.0 / (s + N.z);
+    float b = N.x * N.y * a;
+    T = vec3(1.0 + s * N.x * N.x * a, s * b, -s * N.x);
+    B = vec3(b, s + N.y * N.y * a, -N.y);
 }
 
 void main(){
@@ -441,6 +443,97 @@ void main(){
 }
 `
 
+export const prefilterFragString = `#version 300 es
+precision highp float;
+precision highp samplerCube;
+
+out vec4 fragColor;
+
+uniform samplerCube uEnvMap;
+uniform int uFaceIndex;
+uniform float uRoughness;
+uniform float uTargetSize;
+uniform float uSourceSize;// 源图边长，用于Mip选择
+
+const float PI=3.14159265359;
+const uint SAMPLE_COUNT=1024u;
+
+vec3 importanceSampleGGX(vec2 Xi, vec3 N, float a) {
+    float phi = 2.0 * PI * Xi.x;
+    float cosTheta = sqrt((1.0 - Xi.y) / (1.0 + (a * a - 1.0) * Xi.y));
+    float sinTheta = sqrt(1.0 - cosTheta * cosTheta);
+
+    vec3 H = vec3(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
+
+    vec3 up = abs(N.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T = normalize(cross(up, N));
+    vec3 B = cross(N, T);
+    return normalize(T * H.x + B * H.y + N * H.z);
+}
+
+float radicalInverse_VdC(uint bits) {
+    bits = (bits << 16u) | (bits >> 16u);
+    bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
+    bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
+    bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
+    bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
+    return float(bits) * 2.3283064365386963e-10;
+}
+vec3 faceToDirection(int face, vec2 uv) {
+    float s = uv.x * 2.0 - 1.0;
+    float t = uv.y * 2.0 - 1.0;
+
+    if (face == 0) return normalize(vec3( 1.0, -t, -s));
+    if (face == 1) return normalize(vec3(-1.0, -t,  s));
+    if (face == 2) return normalize(vec3(  s,  1.0,  t));
+    if (face == 3) return normalize(vec3(  s, -1.0, -t));
+    if (face == 4) return normalize(vec3(  s, -t,  1.0));
+    return normalize(vec3(-s, -t, -1.0));
+}
+
+vec2 hammersley(uint i, uint N) {
+    return vec2(float(i) / float(N), radicalInverse_VdC(i));
+}
+
+void main(){
+    vec2 uv=gl_FragCoord.xy/uTargetSize;
+    vec3 N=faceToDirection(uFaceIndex,uv);
+    
+    vec3 V=N;
+    vec3 R=N;
+
+    float a=uRoughness*uRoughness;
+
+    vec3 sum=vec3(0.);
+    float weightSum=0.;
+
+    for(uint i=0u;i<SAMPLE_COUNT;i++){
+        vec2 Xi=hammersley(i,SAMPLE_COUNT);
+        vec3 H=importanceSampleGGX(Xi,N,a);
+        vec3 L=normalize(2.*dot(V,H)*H-V);
+
+        float NdotL=max(dot(N,L),0.);
+
+        if(NdotL>0.){
+            // 按pdf选源图mip，避免亮斑
+            float NdotH=max(dot(N,H),0.);
+            float HdotV=max(dot(H,V),0.);
+            float D=(a*a)/(PI*pow(NdotH*NdotH*(a*a-1.)+1.,2.));
+            float pdf=D*NdotH/(4.*HdotV)+0.0001;
+
+            float saTexel=4.*PI/(6.*uSourceSize*uSourceSize);
+            float saSample=1./(float(SAMPLE_COUNT)*pdf+0.0001);
+            float mipLevel=uRoughness==0.?0.:0.5*log2(saSample/saTexel);
+
+            sum+=textureLod(uEnvMap,L,mipLevel).rgb*NdotL;
+            weightSum+=NdotL;
+        }
+    }
+        fragColor=vec4(sum/max(weightSum,0.0001),1.);
+}
+
+`
+
 export function createIrradianceMap(gl: WebGL2RenderingContext, envMap: CubeTexture, size: number) {
     const target = new CubeRenderTarget(size)
     target.init(gl)
@@ -474,4 +567,47 @@ export function createIrradianceMap(gl: WebGL2RenderingContext, envMap: CubeText
     target.unbind(gl)
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, null)
     return target
+}
+
+export function createPrefilterdMap(gl: WebGL2RenderingContext, envMap: CubeTexture, size: number, maxMip: number) {
+    const target = new CubeRenderTarget(size, maxMip)
+    target.init(gl)
+
+    const material = new Material({})
+    material.initShader(gl, QuadVertexString, prefilterFragString)
+    material.uniforms.uEnvMap = 0
+    material.uniforms.uSourceSize = envMap.size
+
+    const emptyVAO = gl.createVertexArray()
+    gl.bindVertexArray(emptyVAO)
+
+    envMap.init(gl)
+    envMap.bind(gl, 0)
+
+    gl.disable(gl.DEPTH_TEST)
+    gl.disable(gl.CULL_FACE)
+
+    gl.clearColor(0, 0, 0, 1)
+
+    for (let mip = 0; mip < maxMip; mip++) {
+        const roughness = mip / (maxMip - 1);
+        const mipSize = Math.max(1, size >> mip);
+        material.uniforms.uRoughness = roughness
+        material.uniforms.uTargetSize = mipSize
+
+        for (let face = 0; face < 6; face++) {
+            target.bindFace(gl, face, mip)
+            gl.clear(gl.COLOR_BUFFER_BIT)
+
+            gl.useProgram(material.program)
+            material.uniforms.uFaceIndex = face;
+            material.uploadUniforms(gl)
+
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+        }
+    }
+    gl.bindVertexArray(null)
+    target.unbind(gl)
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, null)
+    return target.handle
 }

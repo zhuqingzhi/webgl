@@ -445,7 +445,6 @@ export class CubeMapPass extends Pass {
         this.material = mat
 
         this.material.initShader(gl, this.vertexString, this.fragString)
-        this.material.uniforms.uSize = 32
         this.material.uniforms.uFaceIndex = 0;
         this.material.uniforms.uMap = 0;
     }

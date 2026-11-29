@@ -62,8 +62,10 @@ export class CubeRenderTarget {
     handle!: WebGLTexture
     fbo!: WebGLFramebuffer
     size: number
-    constructor(size: number) {
+    maxMip: number
+    constructor(size: number, maxMip: number = 1) {
         this.size = size
+        this.maxMip = maxMip
     }
     init(gl: WebGL2RenderingContext) {
         if (this.fbo) return
@@ -73,10 +75,14 @@ export class CubeRenderTarget {
         this.handle = gl.createTexture()
         gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.handle)
 
-        for (let i = 0; i < 6; i++) {
-            gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, 0, gl.RGBA16F, this.size, this.size, 0, gl.RGBA, gl.HALF_FLOAT, null)
+        for (let mip = 0; mip < this.maxMip; mip++) {
+            const s = Math.max(1, this.size >> mip)
+            for (let i = 0; i < 6; i++) {
+                gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, mip, gl.RGBA16F, s, s, 0, gl.RGBA, gl.HALF_FLOAT, null)
+            }
         }
-        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAX_LEVEL, this.maxMip - 1)
+        gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)
         gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
         gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
         gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
@@ -84,15 +90,21 @@ export class CubeRenderTarget {
 
         this.fbo = gl.createFramebuffer()
 
+        gl.bindTexture(gl.TEXTURE_CUBE_MAP, null)
+
     }
-    bindFace(gl: WebGL2RenderingContext, face: number) {
+    bindFace(gl: WebGL2RenderingContext, face: number): void
+    bindFace(gl: WebGL2RenderingContext, face: number, mip: number): void
+    bindFace(gl: WebGL2RenderingContext, face: number, mip?: number) {
+        const m = mip || 0
+        const s = Math.max(1, this.size >> m)
         gl.bindFramebuffer(gl.FRAMEBUFFER, this.fbo)
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
-            gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, this.handle, 0)
-        gl.viewport(0, 0, this.size, this.size)
+            gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, this.handle, m)
+        gl.viewport(0, 0, s, s)
         const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
         if (status !== gl.FRAMEBUFFER_COMPLETE) {
-            throw new Error("cubemap fbo不完成：" + status.toString(16))
+            throw new Error("bindFace不完成：" + status)
         }
     }
     unbind(gl: WebGL2RenderingContext) {

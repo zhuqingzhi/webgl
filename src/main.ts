@@ -1,5 +1,5 @@
 import { Geometry, Mesh, Object3D, PerspectiveCamera, } from "./shaderPlan/S2/D5"
-import { createCheckerCanvas, createDebugCubemap, createIrradianceMap, createNormalMapCanvas, createPlane, createSkyCubemap, createSphere, createWavePlane, createWhiteCanvas } from "./shaderPlan/S2/utils"
+import { createCheckerCanvas, createDebugCubemap, createIrradianceMap, createNormalMapCanvas, createPlane, createPrefilterdMap, createSkyCubemap, createSphere, createWavePlane, createWhiteCanvas } from "./shaderPlan/S2/utils"
 import { MeshBasicMaterial, MeshPhongMaterial, MeshStandardMaterial, type PostEffectType } from "./shaderPlan/S2/Materials"
 import { TextureLoader } from "./shaderPlan/S2/Loader";
 import { CubeTexture, Texture } from "./shaderPlan/S2/Textures";
@@ -117,7 +117,8 @@ const obj = {
   normalScale: 0.5,
   envMap: true,
   showIrradianceMap: true,
-  faceIndex: 0
+  faceIndex: 0,
+  uHasPrefilteredMap: true
 }
 const sphereParam = createSphere(5, 30, 30)
 const sphereGeo = new Geometry(sphereParam)
@@ -137,6 +138,9 @@ cubeMap.init(renderer.gl)
 const irradianceMap = createIrradianceMap(renderer.gl, cubeMap, 32)
 sphereMat1.envMap = cubeMap
 sphereMat1.irradianceMap = irradianceMap.handle
+
+const prefilteredMap = createPrefilterdMap(renderer.gl, cubeMap, 128, 8)
+sphereMat1.prefilteredMap = prefilteredMap
 
 
 gui.add(obj, 'showNormalMap', [true, false]).onChange(val => {
@@ -180,7 +184,13 @@ gui.add(obj, 'envMap', [true, false]).onChange(val => {
     sphereMat1.envMap = undefined
   }
 })
-
+gui.add(obj, 'uHasPrefilteredMap', [true, false]).onChange(val => {
+  if (val) {
+    sphereMat1.prefilteredMap = prefilteredMap
+  } else {
+    sphereMat1.prefilteredMap = undefined
+  }
+})
 
 
 
@@ -198,12 +208,12 @@ const scene = [directionalLight, ambientLight, sphere1]
 const effectComposer = new EffectComposer(renderer)
 const renderPass = new RenderPass(scene, camera)
 effectComposer.addPass(renderPass)
-const cubeMapPass = new CubeMapPass()
-effectComposer.addPass(cubeMapPass)
+// const cubeMapPass = new CubeMapPass()
+// effectComposer.addPass(cubeMapPass)
 
-gui.add(obj, 'faceIndex', [0, 1, 2, 3, 4, 5, 6]).onChange(val => {
-  cubeMapPass.material.uniforms.uFaceIndex = val
-})
+// gui.add(obj, 'faceIndex', [0, 1, 2, 3, 4, 5, 6]).onChange(val => {
+//   cubeMapPass.material.uniforms.uFaceIndex = val
+// })
 
 const outputPass = new OutputPass()
 effectComposer.addPass(outputPass)
