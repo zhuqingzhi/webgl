@@ -709,7 +709,7 @@ export class MeshStandardMaterial extends Material {
 
             vec3 V=normalize(uCameraPos-vWorldPos);
             vec3 albedo = computeAlbedo();
-            float roughness = clamp(uRoughness, 0.04, 1.0);   // ← 坑：clamp 到 0.04
+            float roughness = clamp(uRoughness, 0.001, 1.0);   // ← 坑：clamp 到 0.04
             float metallic  = uMetallic;
             
             // F0：绝缘体 0.04，金属用 albedo

@@ -425,23 +425,24 @@ export class CubeMapPass extends Pass {
         }
     `
     needsSwap: boolean = true
-    private irradianceTexture!: WebGLTexture
+
+    constructor(private irradianceTexture: WebGLTexture) {
+        super()
+    }
     init(gl: WebGL2RenderingContext): void {
         super.init(gl)
         const cubeMap = new CubeTexture({
             faces: createSkyCubemap(),
-            size: 64,
+            size: 64
         })
         cubeMap.init(gl)
 
-        const irradianceMap = createIrradianceMap(gl, cubeMap, 32)
-        this.irradianceTexture = irradianceMap
         const mat = new MeshStandardMaterial({
             procedural: 'none', color: [1, 1, 1],
             metallic: 0,
             roughness: 0.9,
         })
-        mat.irradianceMap = irradianceMap
+        mat.irradianceMap = this.irradianceTexture
         this.material = mat
 
         this.material.initShader(gl, this.vertexString, this.fragString)

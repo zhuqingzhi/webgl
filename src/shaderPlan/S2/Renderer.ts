@@ -40,7 +40,9 @@ export class Renderer {
         if (!params.el) {
             params.el = document.createElement("canvas")
         }
-        const context = params.el.getContext("webgl2")
+        const context = params.el.getContext("webgl2", {
+            preserveDrawingBuffer: true,
+        })
         if (!context) {
             throw new Error("未获取到context")
         }

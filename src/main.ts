@@ -126,9 +126,10 @@ const obj = {
 const sphereParam = createSphere(5, 30, 30)
 const sphereGeo = new Geometry(sphereParam)
 const sphereMat1 = new MeshStandardMaterial({
-  procedural: 'none', color: [1, 1, 1],
-  metallic: 0,
-  roughness: 0.9,
+  procedural: 'none',
+  color: [0.2, 0.2, 0.2],   // 深灰金属
+  metallic: 1,
+  roughness: 0.06,
 })
 
 const cubeMap = new CubeTexture({
