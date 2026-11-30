@@ -431,11 +431,6 @@ export class CubeMapPass extends Pass {
     }
     init(gl: WebGL2RenderingContext): void {
         super.init(gl)
-        const cubeMap = new CubeTexture({
-            faces: createSkyCubemap(),
-            size: 64
-        })
-        cubeMap.init(gl)
 
         const mat = new MeshStandardMaterial({
             procedural: 'none', color: [1, 1, 1],

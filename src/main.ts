@@ -8,6 +8,7 @@ import { AmbientLight, DirectionalLight, SpotLight } from "./shaderPlan/S2/Light
 import GUI from "three/examples/jsm/libs/lil-gui.module.min.js";
 import gsap from "gsap";
 import { BloomPass, CubeMapPass, EffectComposer, OutputPass, RenderPass, ShaderPass } from "./shaderPlan/S2/Pass";
+import { HDRLoader } from "./shaderPlan/S2/hdrLoader";
 
 
 const canvas = document.getElementById("canvas")! as HTMLCanvasElement;
@@ -207,6 +208,37 @@ gui.add(obj, 'uHasbrdfLUT', [true, false]).onChange(val => {
 
 const sphere1 = new Mesh(sphereGeo, sphereMat1)
 sphere1.position = [-2, 0, 0]
+
+const hdrLoader = new HDRLoader()
+hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
+  console.log('dddd', hdr)
+  const px = (x: number, y: number) => {
+    const i = (y * hdr.width + x) * 3
+    return [hdr.data[i], hdr.data[i + 1], hdr.data[i + 2]].map(v => +v.toFixed(3))
+  }
+  console.table({
+    '天顶      (1024,0)': px(1024, 0),
+    '上部天空  (1024,200)': px(1024, 200),
+    '地平线    (1024,512)': px(1024, 512),
+    '地面      (1024,900)': px(1024, 900),
+    '底部      (1024,1023)': px(1024, 1023),
+  })
+
+  let minL = Infinity, maxL = -Infinity, sum = 0, over1 = 0
+  const n = hdr.width * hdr.height
+  for (let i = 0; i < n; i++) {
+    const L = 0.2126 * hdr.data[i * 3] + 0.7152 * hdr.data[i * 3 + 1] + 0.0722 * hdr.data[i * 3 + 2]
+    if (L < minL) minL = L
+    if (L > maxL) maxL = L
+    sum += L
+    if (L > 1) over1++
+  }
+  console.log('min', minL.toFixed(4), 'max', maxL.toFixed(2), 'mean', (sum / n).toFixed(4))
+  console.log('L>1 占比', (over1 / n * 100).toFixed(2) + '%')
+  const img = hdrLoader.toCanvas(hdr)
+  document.body.appendChild(img)
+})
+
 
 
 const sphere1Folder = gui.addFolder('sphere1')
