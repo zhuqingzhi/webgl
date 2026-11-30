@@ -223,6 +223,13 @@ export class Renderer {
         mat.uniforms['uHasPrefilteredMap'] = !!mat.prefilteredMap
         mat.uniforms['uPrefilteredMap'] = unit++
 
+        if (mat.brdfLUT) {
+            this.gl.activeTexture(this.gl.TEXTURE0 + unit)
+            this.gl.bindTexture(this.gl.TEXTURE_2D, mat.brdfLUT)
+        }
+        mat.uniforms['uHasBrdfLUT'] = !!mat.brdfLUT
+        mat.uniforms['uBrdfLUT'] = unit++
+
         if (mat.normalMap) {
             mat.normalMap.init(this.gl, unit)
             mat.normalMap.bind(this.gl, unit)

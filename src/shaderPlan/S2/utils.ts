@@ -2,7 +2,7 @@ import { vec3 } from "gl-matrix"
 import type { Mesh, Object3D } from "./D5"
 import type { CubeTexture } from "./Textures"
 import { Material } from "./Materials"
-import { CubeRenderTarget } from "./RenderTarget"
+import { CubeRenderTarget, RenderTarget } from "./RenderTarget"
 
 export function createShader(gl: WebGL2RenderingContext, source: string, type: WebGLRenderingContextBase['VERTEX_SHADER'] | WebGLRenderingContextBase['FRAGMENT_SHADER']) {
     const shader = gl.createShader(type)
@@ -534,6 +534,87 @@ void main(){
 
 `
 
+const brdfLutFragString = `#version 300 es
+precision highp float;
+out vec4 fragColor;
+
+uniform vec2 uResolution;
+
+const float PI=3.14159265359;
+const uint SAMPLE_COUNT=1024u;
+
+vec3 importanceSampleGGX(vec2 Xi, vec3 N, float a) {
+    float phi = 2.0 * PI * Xi.x;
+    float cosTheta = sqrt((1.0 - Xi.y) / (1.0 + (a * a - 1.0) * Xi.y));
+    float sinTheta = sqrt(1.0 - cosTheta * cosTheta);
+
+    vec3 H = vec3(cos(phi) * sinTheta, sin(phi) * sinTheta, cosTheta);
+
+    vec3 up = abs(N.z) < 0.999 ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0);
+    vec3 T = normalize(cross(up, N));
+    vec3 B = cross(N, T);
+    return normalize(T * H.x + B * H.y + N * H.z);
+}
+
+float radicalInverse_VdC(uint bits) {
+    bits = (bits << 16u) | (bits >> 16u);
+    bits = ((bits & 0x55555555u) << 1u) | ((bits & 0xAAAAAAAAu) >> 1u);
+    bits = ((bits & 0x33333333u) << 2u) | ((bits & 0xCCCCCCCCu) >> 2u);
+    bits = ((bits & 0x0F0F0F0Fu) << 4u) | ((bits & 0xF0F0F0F0u) >> 4u);
+    bits = ((bits & 0x00FF00FFu) << 8u) | ((bits & 0xFF00FF00u) >> 8u);
+    return float(bits) * 2.3283064365386963e-10;
+}
+
+vec2 hammersley(uint i, uint N) {
+    return vec2(float(i) / float(N), radicalInverse_VdC(i));
+}
+
+// IBL版本的G
+float geometrySchlickGGX(float NdotV,float roughness){
+    float a=roughness;
+    float k=(a*a)/2.;
+    return NdotV/(NdotV*(1.-k)+k);
+}
+
+float GeometrySmith(float NdotV,float NdotL,float roughness){
+    return geometrySchlickGGX(NdotV,roughness)*geometrySchlickGGX(NdotL,roughness);
+}
+
+vec2 integrateBRDF(float NdotV,float roughness){
+    vec3 V=vec3(sqrt(1.-NdotV*NdotV),0.,NdotV);
+    vec3 N=vec3(0.,0.,1.);
+
+    float A=0.;
+    float B=0.;
+
+    for (uint i = 0u; i < SAMPLE_COUNT; i++) {
+        vec2 Xi = hammersley(i, SAMPLE_COUNT);
+        vec3 H = importanceSampleGGX(Xi, N, roughness * roughness);
+        vec3 L = normalize(2.0 * dot(V, H) * H - V);
+
+        float NdotL = max(L.z, 0.0);
+        float NdotH = max(H.z, 0.0);
+        float VdotH = max(dot(V, H), 0.0);
+
+        if (NdotL > 0.0) {
+            float G = GeometrySmith(NdotV, NdotL, roughness);
+            float G_Vis = (G * VdotH) / (NdotH * NdotV);
+            float Fc = pow(1.0 - VdotH, 5.0);
+            A += (1.0 - Fc) * G_Vis;
+            B += Fc * G_Vis;
+        }
+    }
+    return vec2(A, B) / float(SAMPLE_COUNT);
+}
+
+void main(){
+    vec2 uv=gl_FragCoord.xy/uResolution;
+    vec2 AB=integrateBRDF(uv.x,uv.y);
+    fragColor=vec4(AB,0.,1.);
+}
+
+`
+
 export function createIrradianceMap(gl: WebGL2RenderingContext, envMap: CubeTexture, size: number) {
     const target = new CubeRenderTarget(size)
     target.init(gl)
@@ -566,10 +647,10 @@ export function createIrradianceMap(gl: WebGL2RenderingContext, envMap: CubeText
     gl.bindVertexArray(null)
     target.unbind(gl)
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, null)
-    return target
+    return target.handle
 }
 
-export function createPrefilterdMap(gl: WebGL2RenderingContext, envMap: CubeTexture, size: number, maxMip: number) {
+export function createPrefilteredMap(gl: WebGL2RenderingContext, envMap: CubeTexture, size: number, maxMip: number) {
     const target = new CubeRenderTarget(size, maxMip)
     target.init(gl)
 
@@ -610,4 +691,32 @@ export function createPrefilterdMap(gl: WebGL2RenderingContext, envMap: CubeText
     target.unbind(gl)
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, null)
     return target.handle
+}
+export function createBrdfLUT(gl: WebGL2RenderingContext, size: number): WebGLTexture {
+    if (!gl.getExtension("EXT_color_buffer_float")) {
+        throw new Error("需要ext_color_buffer_float")
+    }
+
+    const target = new RenderTarget(gl, size, size, 'rgba16f')
+    target.bind(gl)
+
+    const material = new Material({})
+    material.initShader(gl, QuadVertexString, brdfLutFragString)
+    material.uniforms.uResolution = [size, size]
+
+    const vao = gl.createVertexArray()
+    gl.bindVertexArray(vao)
+    gl.disable(gl.DEPTH_TEST)
+    gl.disable(gl.CULL_FACE)
+    gl.clearColor(0, 0, 0, 1)
+    gl.clear(gl.COLOR_BUFFER_BIT)
+
+    gl.useProgram(material.program)
+    material.uploadUniforms(gl)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+
+    gl.bindVertexArray(null)
+    target.unbind(gl)
+
+    return target.colorTex
 }

@@ -435,7 +435,7 @@ export class CubeMapPass extends Pass {
         cubeMap.init(gl)
 
         const irradianceMap = createIrradianceMap(gl, cubeMap, 32)
-        this.irradianceTexture = irradianceMap.handle
+        this.irradianceTexture = irradianceMap
         const mat = new MeshStandardMaterial({
             procedural: 'none', color: [1, 1, 1],
             metallic: 0,

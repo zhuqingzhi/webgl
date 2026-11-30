@@ -1,5 +1,5 @@
 import { Geometry, Mesh, Object3D, PerspectiveCamera, } from "./shaderPlan/S2/D5"
-import { createCheckerCanvas, createDebugCubemap, createIrradianceMap, createNormalMapCanvas, createPlane, createPrefilterdMap, createSkyCubemap, createSphere, createWavePlane, createWhiteCanvas } from "./shaderPlan/S2/utils"
+import { createBrdfLUT, createCheckerCanvas, createDebugCubemap, createIrradianceMap, createNormalMapCanvas, createPlane, createPrefilteredMap, createSkyCubemap, createSphere, createWavePlane, createWhiteCanvas } from "./shaderPlan/S2/utils"
 import { MeshBasicMaterial, MeshPhongMaterial, MeshStandardMaterial, type PostEffectType } from "./shaderPlan/S2/Materials"
 import { TextureLoader } from "./shaderPlan/S2/Loader";
 import { CubeTexture, Texture } from "./shaderPlan/S2/Textures";
@@ -118,7 +118,10 @@ const obj = {
   envMap: true,
   showIrradianceMap: true,
   faceIndex: 0,
-  uHasPrefilteredMap: true
+  uHasPrefilteredMap: true,
+  dirLight: true,
+  ambientLight: true,
+  uHasbrdfLUT: true
 }
 const sphereParam = createSphere(5, 30, 30)
 const sphereGeo = new Geometry(sphereParam)
@@ -130,18 +133,19 @@ const sphereMat1 = new MeshStandardMaterial({
 
 const cubeMap = new CubeTexture({
   // faces: createDebugCubemap(),
-  faces: createSkyCubemap(),
-  size: 64,
+  faces: createSkyCubemap(128),
+  size: 128,
 })
 cubeMap.init(renderer.gl)
 
 const irradianceMap = createIrradianceMap(renderer.gl, cubeMap, 32)
 sphereMat1.envMap = cubeMap
-sphereMat1.irradianceMap = irradianceMap.handle
+sphereMat1.irradianceMap = irradianceMap
 
-const prefilteredMap = createPrefilterdMap(renderer.gl, cubeMap, 128, 8)
+const prefilteredMap = createPrefilteredMap(renderer.gl, cubeMap, 128, 8)
 sphereMat1.prefilteredMap = prefilteredMap
-
+const brdfLUT = createBrdfLUT(renderer.gl, 512)
+sphereMat1.brdfLUT = brdfLUT
 
 gui.add(obj, 'showNormalMap', [true, false]).onChange(val => {
   if (val) {
@@ -153,7 +157,7 @@ gui.add(obj, 'showNormalMap', [true, false]).onChange(val => {
 
 gui.add(obj, 'showIrradianceMap', [true, false]).onChange(val => {
   if (val) {
-    sphereMat1.irradianceMap = irradianceMap.handle
+    sphereMat1.irradianceMap = irradianceMap
   } else {
     sphereMat1.irradianceMap = undefined
   }
@@ -191,7 +195,13 @@ gui.add(obj, 'uHasPrefilteredMap', [true, false]).onChange(val => {
     sphereMat1.prefilteredMap = undefined
   }
 })
-
+gui.add(obj, 'uHasbrdfLUT', [true, false]).onChange(val => {
+  if (val) {
+    sphereMat1.brdfLUT = brdfLUT
+  } else {
+    sphereMat1.brdfLUT = undefined
+  }
+})
 
 
 const sphere1 = new Mesh(sphereGeo, sphereMat1)
@@ -203,17 +213,27 @@ sphere1Folder.add(sphereMat1, 'metallic', 0, 1, 0.01)
 sphere1Folder.add(sphereMat1, 'roughness', 0, 1, 0.01)
 
 
-
-const scene = [directionalLight, ambientLight, sphere1]
+const scene = [directionalLight, sphere1, ambientLight]
 const effectComposer = new EffectComposer(renderer)
 const renderPass = new RenderPass(scene, camera)
 effectComposer.addPass(renderPass)
 // const cubeMapPass = new CubeMapPass()
 // effectComposer.addPass(cubeMapPass)
 
-// gui.add(obj, 'faceIndex', [0, 1, 2, 3, 4, 5, 6]).onChange(val => {
-//   cubeMapPass.material.uniforms.uFaceIndex = val
-// })
+gui.add(obj, 'dirLight', [true, false]).onChange(val => {
+  if (val) {
+    scene.unshift(directionalLight)
+  } else {
+    scene.shift()
+  }
+})
+gui.add(obj, 'ambientLight', [true, false]).onChange(val => {
+  if (val) {
+    scene.push(ambientLight)
+  } else {
+    scene.pop()
+  }
+})
 
 const outputPass = new OutputPass()
 effectComposer.addPass(outputPass)

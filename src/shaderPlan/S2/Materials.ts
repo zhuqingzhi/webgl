@@ -594,6 +594,8 @@ export class MeshStandardMaterial extends Material {
         uniform bool uHasIrradianceMap;
         uniform samplerCube uPrefilteredMap;
         uniform bool uHasPrefilteredMap;
+        uniform sampler2D uBrdfLUT;
+        uniform bool uHasBrdfLUT;
         
         // ---- BRDF 三项 ----
         float distributionGGX(vec3 N, vec3 H, float roughness) {
@@ -757,7 +759,16 @@ export class MeshStandardMaterial extends Material {
                 vec3 R=reflect(-V,N);
                 float maxMip=log2(float(textureSize(uPrefilteredMap,0).x));
                 vec3 prefiltered=textureLod(uPrefilteredMap,R,roughness*maxMip).rgb;
-                vec3 specularEnv=prefiltered*(F0*0.9+0.1);
+                
+                vec3 specularEnv;
+                if (uHasBrdfLUT) {
+                    vec2 AB = texture(uBrdfLUT, vec2(NdotV_amb, roughness)).rg;
+                    specularEnv = prefiltered * (F0 * AB.x + AB.y);
+                    // fragColor = vec4(AB, 0.0, 1.0);
+                    // return;
+                } else {
+                    specularEnv = prefiltered * (F0 * 0.9 + 0.1);   // 旧近似，留作降级对比
+                }
                 ambient+=specularEnv;
             }else if(uHasEnvMap){
                 vec3 R=reflect(-V,N);
@@ -780,6 +791,7 @@ export class MeshStandardMaterial extends Material {
     normalScale?: number
     irradianceMap?: WebGLTexture
     prefilteredMap?: WebGLTexture
+    brdfLUT?: WebGLTexture
 
     constructor(params: MaterialParamsType & StandardMaterialType) {
         super(params)
