@@ -360,6 +360,21 @@ export class EffectComposer {
     addPass(pass: Pass) {
         pass.init(this.gl)
         this.passes.push(pass)
+        this.order()
+    }
+    order() {
+        const renderPassIndex = this.passes.findIndex(item => item instanceof RenderPass)
+        if (renderPassIndex > -1) {
+            const renderPass = this.passes[renderPassIndex]
+            this.passes.splice(renderPassIndex, 1)
+            this.passes.unshift(renderPass)
+        }
+        const outputPassIndex = this.passes.findIndex(item => item instanceof OutputPass)
+        if (outputPassIndex > -1) {
+            const outputpass = this.passes[outputPassIndex]
+            this.passes.splice(outputPassIndex, 1)
+            this.passes.unshift(outputpass)
+        }
     }
 
     render() {
@@ -403,6 +418,10 @@ export class CubeMapPass extends Pass {
         uniform samplerCube uMap;
         uniform int uFaceIndex;
         uniform vec2 uResolution;
+        uniform float uMipLevel;
+        uniform float uExposure;
+        uniform bool  uUseLod;
+        uniform bool  uFlipY;
 
         vec3 faceToDirection(int face, vec2 uv) {
             float s = uv.x * 2.0 - 1.0;
@@ -418,15 +437,19 @@ export class CubeMapPass extends Pass {
 
         void main(){
             vec2 uv=gl_FragCoord.xy/uResolution;
+            
             vec3 N=faceToDirection(uFaceIndex,uv);
+            if(uFlipY){
+                N*=vec3(1,-1,1);
+            }
     
-            vec3 irradiance=texture(uMap,N).rgb;
-            fragColor=vec4(irradiance,1.);
+            vec3 c= uUseLod ? textureLod(uMap, N, uMipLevel).rgb
+                              : texture(uMap, N).rgb;
+            fragColor=vec4(c*uExposure,1.);
         }
     `
     needsSwap: boolean = true
-
-    constructor(private irradianceTexture: WebGLTexture) {
+    constructor(private cubeMap: WebGLTexture, private flipY: boolean = false) {
         super()
     }
     init(gl: WebGL2RenderingContext): void {
@@ -437,16 +460,17 @@ export class CubeMapPass extends Pass {
             metallic: 0,
             roughness: 0.9,
         })
-        mat.irradianceMap = this.irradianceTexture
+        mat.map = this.cubeMap
         this.material = mat
 
         this.material.initShader(gl, this.vertexString, this.fragString)
         this.material.uniforms.uFaceIndex = 0;
         this.material.uniforms.uMap = 0;
+        this.material.uniforms.uFlipY = 0;
     }
     render(ctx: PassContext): void {
         this.gl.activeTexture(this.gl.TEXTURE0)
-        this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, this.irradianceTexture)
+        this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, this.cubeMap)
 
         this.material.uniforms.uResolution = [
             ctx.writeBuffer.width,

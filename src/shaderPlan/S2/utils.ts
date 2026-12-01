@@ -720,3 +720,132 @@ export function createBrdfLUT(gl: WebGL2RenderingContext, size: number): WebGLTe
 
     return target.colorTex
 }
+
+
+export const equirectToCubeFragString = `#version 300 es
+precision highp float;
+out vec4 fragColor;
+
+uniform sampler2D uEquirect;
+uniform int   uFaceIndex;
+uniform float uTargetSize;
+
+const float PI = 3.14159265359;
+
+vec3 faceToDirection(int face, vec2 uv) {
+    float s = uv.x * 2.0 - 1.0;
+    float t = uv.y * 2.0 - 1.0;
+
+    if (face == 0) return normalize(vec3( 1.0, -t, -s));
+    if (face == 1) return normalize(vec3(-1.0, -t,  s));
+    if (face == 2) return normalize(vec3(  s,  1.0,  t));
+    if (face == 3) return normalize(vec3(  s, -1.0, -t));
+    if (face == 4) return normalize(vec3(  s, -t,  1.0));
+    return normalize(vec3(-s, -t, -1.0));
+}
+
+void main(){
+    vec2 uv  = gl_FragCoord.xy / uTargetSize;
+    vec3 dir = faceToDirection(uFaceIndex, uv);
+
+    // 方向 → equirect UV
+    float u = atan(dir.z, dir.x) / (2.0 * PI) + 0.5;
+    float v = acos(clamp(dir.y, -1.0, 1.0)) / PI;
+
+    vec3 color = texture(uEquirect, vec2(u, v)).rgb;
+    fragColor = vec4(color, 1.0);
+}
+`
+
+export function createEquirectTexture(
+    gl: WebGL2RenderingContext,
+    hdr: { width: number; height: number; data: Float32Array },
+): WebGLTexture {
+    const { width, height, data } = hdr
+
+    // ① RGB → RGBA
+    const rgba = new Float32Array(width * height * 4)
+    for (let i = 0; i < width * height; i++) {
+        rgba[i * 4] = data[i * 3]
+        rgba[i * 4 + 1] = data[i * 3 + 1]
+        rgba[i * 4 + 2] = data[i * 3 + 2]
+        rgba[i * 4 + 3] = 1
+    }
+
+    // ② 选格式
+    const hasFloatLinear = !!gl.getExtension('OES_texture_float_linear')
+    const internalFormat = hasFloatLinear ? gl.RGBA32F : gl.RGBA16F
+
+    // ③ 16F 时钳制，防止 94576 溢出成 Infinity
+    if (!hasFloatLinear) {
+        const MAX = 65504
+        for (let i = 0; i < rgba.length; i++) {
+            if (rgba[i] > MAX) rgba[i] = MAX
+        }
+        console.warn('不支持 32F 线性过滤，降级 16F 并钳制到 65504')
+    }
+
+    const tex = gl.createTexture()!
+    gl.bindTexture(gl.TEXTURE_2D, tex)
+
+    // ④ 显式关掉 Y 翻转
+    //    Textures.ts:63 里全局设过 UNPACK_FLIP_Y_WEBGL = true，
+    //    对 ArrayBufferView 是否生效各家实现不一，显式关掉最稳
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false)
+
+    gl.texImage2D(
+        gl.TEXTURE_2D, 0, internalFormat,
+        width, height, 0,
+        gl.RGBA, gl.FLOAT, rgba,
+    )
+
+    // ⑤ 关键参数
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)          // 水平要重复，接缝才连续
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)   // 垂直不重复
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)      // ← 不用 MIPMAP
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+
+    gl.bindTexture(gl.TEXTURE_2D, null)
+    return tex
+}
+
+export function createCubeMapFromEquirect(
+    gl: WebGL2RenderingContext,
+    equirectTex: WebGLTexture,
+    size: number,
+): WebGLTexture {
+    const target = new CubeRenderTarget(size, 1)
+    target.init(gl)
+
+    const material = new Material({})
+    material.initShader(gl, QuadVertexString, equirectToCubeFragString)
+    material.uniforms.uEquirect = 0
+    material.uniforms.uTargetSize = size
+
+    const vao = gl.createVertexArray()
+    gl.bindVertexArray(vao)
+
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, equirectTex)
+
+    gl.disable(gl.DEPTH_TEST)
+    gl.disable(gl.CULL_FACE)
+    gl.clearColor(0, 0, 0, 1)
+
+    for (let face = 0; face < 6; face++) {
+        target.bindFace(gl, face)
+        gl.clear(gl.COLOR_BUFFER_BIT)
+
+        gl.useProgram(material.program)
+        material.uniforms.uFaceIndex = face
+        material.uploadUniforms(gl)
+
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    }
+
+    gl.bindVertexArray(null)
+    target.unbind(gl)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+
+    return target.handle
+}

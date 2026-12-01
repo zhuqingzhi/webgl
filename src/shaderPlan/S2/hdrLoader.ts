@@ -91,7 +91,11 @@ export class HDRLoader {
                     rgbe[o + 2] = view[pos++]
                     rgbe[o + 3] = view[pos++]
                 }
+
             }
+        }
+        if (pos !== view.length) {
+            console.warn(`HDR 未完全消费：${pos} / ${view.length}，剩余 ${view.length - pos} 字节`)
         }
 
         // ⑤ RGBE → float

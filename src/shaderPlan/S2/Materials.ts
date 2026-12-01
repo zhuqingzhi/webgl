@@ -32,7 +32,7 @@ export class Material {
     }> = new Map()
     color?: vec3
     type: string = 'Material'
-    map?: Texture
+    map?: Texture | WebGLTexture
     envMap?: Texture | CubeTexture
     private warnedUniforms = new Set<string>()
     constructor(params: MaterialParamsType) {
@@ -785,7 +785,6 @@ export class MeshStandardMaterial extends Material {
     metallic?: number
     roughness?: number
     type: string = 'MeshStandardMaterial'
-    map?: Texture
     normalMap?: Texture
     procedural?: ProceduralType
     normalScale?: number

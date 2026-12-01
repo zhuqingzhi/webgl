@@ -1,5 +1,5 @@
 import { Geometry, Mesh, Object3D, PerspectiveCamera, } from "./shaderPlan/S2/D5"
-import { createBrdfLUT, createCheckerCanvas, createDebugCubemap, createIrradianceMap, createNormalMapCanvas, createPlane, createPrefilteredMap, createSkyCubemap, createSphere, createWavePlane, createWhiteCanvas } from "./shaderPlan/S2/utils"
+import { createBrdfLUT, createCheckerCanvas, createCubeMapFromEquirect, createDebugCubemap, createEquirectTexture, createIrradianceMap, createNormalMapCanvas, createPlane, createPrefilteredMap, createSkyCubemap, createSphere, createWavePlane, createWhiteCanvas } from "./shaderPlan/S2/utils"
 import { MeshBasicMaterial, MeshPhongMaterial, MeshStandardMaterial, type PostEffectType } from "./shaderPlan/S2/Materials"
 import { TextureLoader } from "./shaderPlan/S2/Loader";
 import { CubeTexture, Texture } from "./shaderPlan/S2/Textures";
@@ -210,35 +210,6 @@ const sphere1 = new Mesh(sphereGeo, sphereMat1)
 sphere1.position = [-2, 0, 0]
 
 const hdrLoader = new HDRLoader()
-hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
-  console.log('dddd', hdr)
-  const px = (x: number, y: number) => {
-    const i = (y * hdr.width + x) * 3
-    return [hdr.data[i], hdr.data[i + 1], hdr.data[i + 2]].map(v => +v.toFixed(3))
-  }
-  console.table({
-    '天顶      (1024,0)': px(1024, 0),
-    '上部天空  (1024,200)': px(1024, 200),
-    '地平线    (1024,512)': px(1024, 512),
-    '地面      (1024,900)': px(1024, 900),
-    '底部      (1024,1023)': px(1024, 1023),
-  })
-
-  let minL = Infinity, maxL = -Infinity, sum = 0, over1 = 0
-  const n = hdr.width * hdr.height
-  for (let i = 0; i < n; i++) {
-    const L = 0.2126 * hdr.data[i * 3] + 0.7152 * hdr.data[i * 3 + 1] + 0.0722 * hdr.data[i * 3 + 2]
-    if (L < minL) minL = L
-    if (L > maxL) maxL = L
-    sum += L
-    if (L > 1) over1++
-  }
-  console.log('min', minL.toFixed(4), 'max', maxL.toFixed(2), 'mean', (sum / n).toFixed(4))
-  console.log('L>1 占比', (over1 / n * 100).toFixed(2) + '%')
-  const img = hdrLoader.toCanvas(hdr)
-  document.body.appendChild(img)
-})
-
 
 
 const sphere1Folder = gui.addFolder('sphere1')
@@ -250,8 +221,48 @@ const scene = [directionalLight, sphere1, ambientLight]
 const effectComposer = new EffectComposer(renderer)
 const renderPass = new RenderPass(scene, camera)
 effectComposer.addPass(renderPass)
-// const cubeMapPass = new CubeMapPass()
-// effectComposer.addPass(cubeMapPass)
+
+
+hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
+  const ele = hdrLoader.toCanvas(hdr)
+  // document.body.appendChild(ele)
+  const equirectTex = createEquirectTexture(renderer.gl, hdr)
+  const cubeMap = createCubeMapFromEquirect(renderer.gl, equirectTex, hdr.width)
+  const cubeMapPass = new CubeMapPass(cubeMap)
+  effectComposer.addPass(cubeMapPass)
+
+  const cubeFolder = gui.addFolder("cubemap")
+  const cubeObj = {
+    exposure: 0.5,
+    mipLevel: 0,
+    faceIndex: 0,
+    uUseLod: false,
+    uFlipY: false,
+  }
+  cubeMapPass.material.uniforms.uExposure = cubeObj.exposure
+  cubeMapPass.material.uniforms.uMipLevel = cubeObj.mipLevel
+  cubeMapPass.material.uniforms.uFaceIndex = cubeObj.faceIndex
+  cubeMapPass.material.uniforms.uUseLod = cubeObj.uUseLod
+
+  cubeFolder.add(cubeObj, 'exposure', 0.1, 10, 0.1).onChange(val => {
+    cubeMapPass.material.uniforms.uExposure = val
+  })
+  cubeFolder.add(cubeObj, 'mipLevel', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).onChange(val => {
+    cubeMapPass.material.uniforms.uMipLevel = val
+
+  })
+  cubeFolder.add(cubeObj, 'faceIndex', [0, 1, 2, 3, 4, 5]).onChange(val => {
+    cubeMapPass.material.uniforms.uFaceIndex = val
+
+  })
+  cubeFolder.add(cubeObj, 'uUseLod', [true, false]).onChange(val => {
+    cubeMapPass.material.uniforms.uUseLod = val
+  })
+  cubeFolder.add(cubeObj, 'uFlipY', [true, false]).onChange(val => {
+    cubeMapPass.material.uniforms.uFlipY = val
+  })
+
+})
 
 gui.add(obj, 'dirLight', [true, false]).onChange(val => {
   if (val) {
@@ -270,6 +281,8 @@ gui.add(obj, 'ambientLight', [true, false]).onChange(val => {
 
 const outputPass = new OutputPass()
 effectComposer.addPass(outputPass)
+
+
 
 
 function render() {
