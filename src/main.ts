@@ -25,7 +25,7 @@ const renderer = new Renderer({
   el: canvas
 })
 const camera = new PerspectiveCamera(Math.PI / 3, canvas.width / canvas.height, 0.1, 1000)
-camera.position = [0, 0, 15]
+camera.position = [15, 0, 0]
 
 const textureLoader = new TextureLoader()
 const texture = textureLoader.load("./color.jpg")

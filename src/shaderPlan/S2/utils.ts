@@ -704,6 +704,19 @@ export function createPrefilteredMap(
     gl.bindVertexArray(null)
     target.unbind(gl)
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, null)
+    const px = new Float32Array(4)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, target.fbo)
+    for (let mip = 0; mip < maxMip; mip++) {
+        const s = Math.max(1, size >> mip)
+        gl.framebufferTexture2D(
+            gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0,
+            gl.TEXTURE_CUBE_MAP_POSITIVE_X, target.handle, mip
+        )
+        gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.FLOAT, px)
+        console.log(`mip ${mip} ${s}x${s}:`,
+            px[0].toFixed(4), px[1].toFixed(4), px[2].toFixed(4))
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     return target.handle
 }
 export function createBrdfLUT(gl: WebGL2RenderingContext, size: number): WebGLTexture {
