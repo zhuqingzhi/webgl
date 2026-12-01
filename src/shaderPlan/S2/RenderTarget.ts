@@ -63,22 +63,26 @@ export class CubeRenderTarget {
     fbo!: WebGLFramebuffer
     size: number
     maxMip: number
-    constructor(size: number, maxMip: number = 1) {
+    format: RTFormat
+    constructor(size: number, maxMip: number = 1, format: RTFormat = 'rgba16f') {
         this.size = size
         this.maxMip = maxMip
+        this.format = format
     }
     init(gl: WebGL2RenderingContext) {
         if (this.fbo) return
         if (!gl.getExtension("EXT_color_buffer_float")) {
             throw new Error("需要ext_color_buffer_float才能渲染到rgba16f")
         }
+        const f = this.format === 'rgba32f' ? { internal: gl.RGBA32F, type: gl.FLOAT } : { internal: gl.RGBA16F, type: gl.HALF_FLOAT }
+
         this.handle = gl.createTexture()
         gl.bindTexture(gl.TEXTURE_CUBE_MAP, this.handle)
 
         for (let mip = 0; mip < this.maxMip; mip++) {
             const s = Math.max(1, this.size >> mip)
             for (let i = 0; i < 6; i++) {
-                gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, mip, gl.RGBA16F, s, s, 0, gl.RGBA, gl.HALF_FLOAT, null)
+                gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, mip, f.internal, s, s, 0, gl.RGBA, f.type, null)
             }
         }
         gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAX_LEVEL, this.maxMip - 1)

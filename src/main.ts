@@ -227,13 +227,13 @@ hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
   const ele = hdrLoader.toCanvas(hdr)
   // document.body.appendChild(ele)
   const equirectTex = createEquirectTexture(renderer.gl, hdr)
-  const cubeMap = createCubeMapFromEquirect(renderer.gl, equirectTex, hdr.width)
+  const cubeMap = createCubeMapFromEquirect(renderer.gl, equirectTex, 1024)
   const cubeMapPass = new CubeMapPass(cubeMap)
   effectComposer.addPass(cubeMapPass)
 
   const cubeFolder = gui.addFolder("cubemap")
   const cubeObj = {
-    exposure: 0.5,
+    exposure: 0.02,
     mipLevel: 0,
     faceIndex: 0,
     uUseLod: false,
@@ -244,7 +244,7 @@ hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
   cubeMapPass.material.uniforms.uFaceIndex = cubeObj.faceIndex
   cubeMapPass.material.uniforms.uUseLod = cubeObj.uUseLod
 
-  cubeFolder.add(cubeObj, 'exposure', 0.1, 10, 0.1).onChange(val => {
+  cubeFolder.add(cubeObj, 'exposure', 0.01, 1, 0.01).onChange(val => {
     cubeMapPass.material.uniforms.uExposure = val
   })
   cubeFolder.add(cubeObj, 'mipLevel', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).onChange(val => {

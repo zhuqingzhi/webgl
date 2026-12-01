@@ -436,12 +436,9 @@ export class CubeMapPass extends Pass {
         }
 
         void main(){
-            vec2 uv=gl_FragCoord.xy/uResolution;
+            vec2 uv=vec2(gl_FragCoord.x,uResolution.y-gl_FragCoord.y)/uResolution;
             
             vec3 N=faceToDirection(uFaceIndex,uv);
-            if(uFlipY){
-                N*=vec3(1,-1,1);
-            }
     
             vec3 c= uUseLod ? textureLod(uMap, N, uMipLevel).rgb
                               : texture(uMap, N).rgb;
