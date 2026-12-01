@@ -191,7 +191,9 @@ hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
   const equirectTex = createEquirectTexture(renderer.gl, hdr)
   const envCube = createCubeMapFromEquirect(renderer.gl, equirectTex, 1024)
   const irradiance = createIrradianceMap(renderer.gl, envCube, 32)
-  const prefiltered = createPrefilteredMap(renderer.gl, envCube, 1024, 512, 9)
+  const prefiltered = createPrefilteredMap(
+    renderer.gl, equirectTex, hdr.width, hdr.height, 512, 9   // ← 源改成 equirect
+  )
   const brdfLUT = createBrdfLUT(renderer.gl, 512)
 
   sphereMat1.envMap = envCube
@@ -199,7 +201,17 @@ hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
   sphereMat1.prefilteredMap = prefiltered
   sphereMat1.brdfLUT = brdfLUT
 
-
+  /* const cubemappass = new CubeMapPass(envCube)
+  effectComposer.addPass(cubemappass)
+  cubemappass.material.uniforms.uUseLod = true
+  cubemappass.material.uniforms.uExposure = 0.1
+  cubemappass.material.uniforms.uMipLevel = 0
+  const cubeObj = {
+    mipLevel: 0
+  }
+  gui.add(cubeObj, 'mipLevel', [0, 1, 2, 3, 4, 5, 6, 7, 8]).onChange(val => {
+    cubemappass.material.uniforms.uMipLevel = val
+  }) */
 })
 
 gui.add(obj, 'dirLight', [true, false]).onChange(val => {

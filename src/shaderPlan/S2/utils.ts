@@ -449,14 +449,14 @@ precision highp samplerCube;
 
 out vec4 fragColor;
 
-uniform samplerCube uEnvMap;
 uniform int uFaceIndex;
 uniform float uRoughness;
 uniform float uTargetSize;
-uniform float uSourceSize;// 源图边长，用于Mip选择
-
+uniform float uSourceWidth;
+uniform float uSourceHeight;
+uniform sampler2D uEquirect;
 const float PI=3.14159265359;
-const uint SAMPLE_COUNT=1024u;
+const uint SAMPLE_COUNT=2048u;
 
 vec3 importanceSampleGGX(vec2 Xi, vec3 N, float a) {
     float phi = 2.0 * PI * Xi.x;
@@ -495,6 +495,12 @@ vec2 hammersley(uint i, uint N) {
     return vec2(float(i) / float(N), radicalInverse_VdC(i));
 }
 
+vec2 dirToEquirect(vec3 d){
+    float u = atan(-d.z, d.x) / (2.0 * PI) + 0.5;   // ← 和 D4-2 一致，必须有负号
+    float v = acos(clamp(d.y, -1.0, 1.0)) / PI;
+    return vec2(u, v);
+}
+
 void main(){
     vec2 uv=gl_FragCoord.xy/uTargetSize;
     vec3 N=faceToDirection(uFaceIndex,uv);
@@ -514,19 +520,19 @@ void main(){
 
         float NdotL=max(dot(N,L),0.);
 
-        if(NdotL>0.){
-            // 按pdf选源图mip，避免亮斑
-            float NdotH=max(dot(N,H),0.);
-            float HdotV=max(dot(H,V),0.);
-            float D=(a*a)/(PI*pow(NdotH*NdotH*(a*a-1.)+1.,2.));
-            float pdf=D*NdotH/(4.*HdotV)+0.0001;
+        if(NdotL > 0.){
+            float NdotH = max(dot(N, H), 0.);
+            float HdotV = max(dot(H, V), 0.);
+            float D = (a*a) / (PI * pow(NdotH*NdotH*(a*a-1.) + 1., 2.));
+            float pdf = D * NdotH / (4. * HdotV) + 0.0001;
 
-            float saTexel=4.*PI/(6.*uSourceSize*uSourceSize);
-            float saSample=1./(float(SAMPLE_COUNT)*pdf+0.0001);
-            float mipLevel=uRoughness==0.?0.:0.5*log2(saSample/saTexel);
+            // equirect 每个 texel 的平均立体角
+            float saTexel  = 4.0 * PI / (uSourceWidth * uSourceHeight);
+            float saSample = 1. / (float(SAMPLE_COUNT) * pdf + 0.0001);
+            float mipLevel = uRoughness == 0. ? 0. : 0.5 * log2(saSample / saTexel);
 
-            sum+=textureLod(uEnvMap,L,mipLevel).rgb*NdotL;
-            weightSum+=NdotL;
+            sum += textureLod(uEquirect, dirToEquirect(L), mipLevel).rgb * NdotL;
+            weightSum += NdotL;
         }
     }
     fragColor=vec4(min(sum/max(weightSum,0.0001),vec3(65504)),1.);
@@ -650,20 +656,28 @@ export function createIrradianceMap(gl: WebGL2RenderingContext, envMap: WebGLTex
     return target.handle
 }
 
-export function createPrefilteredMap(gl: WebGL2RenderingContext, envMap: WebGLTexture, sourceSize: number, size: number, maxMip: number) {
+export function createPrefilteredMap(
+    gl: WebGL2RenderingContext,
+    equirectTex: WebGLTexture,
+    srcWidth: number,
+    srcHeight: number,
+    size: number,
+    maxMip: number,
+) {
     const target = new CubeRenderTarget(size, maxMip, 'rgba16f')
     target.init(gl)
 
     const material = new Material({})
     material.initShader(gl, QuadVertexString, prefilterFragString)
-    material.uniforms.uEnvMap = 0
-    material.uniforms.uSourceSize = sourceSize
+    material.uniforms.uEquirect = 0
+    material.uniforms.uSourceWidth = srcWidth
+    material.uniforms.uSourceHeight = srcHeight
 
     const emptyVAO = gl.createVertexArray()
     gl.bindVertexArray(emptyVAO)
 
     gl.activeTexture(gl.TEXTURE0)
-    gl.bindTexture(gl.TEXTURE_CUBE_MAP, envMap)
+    gl.bindTexture(gl.TEXTURE_2D, equirectTex)
 
     gl.disable(gl.DEPTH_TEST)
     gl.disable(gl.CULL_FACE)
@@ -720,7 +734,42 @@ export function createBrdfLUT(gl: WebGL2RenderingContext, size: number): WebGLTe
 
     return target.colorTex
 }
+export const downsampleFragString = `#version 300 es
+precision highp float;
+precision highp samplerCube;
+out vec4 fragColor;
 
+uniform samplerCube uSrc;
+uniform int   uFaceIndex;
+uniform float uTargetSize;
+uniform float uSrcLevel;
+
+vec3 faceToDirection(int face, vec2 uv) {
+    float s = uv.x * 2.0 - 1.0;
+    float t = uv.y * 2.0 - 1.0;
+    if (face == 0) return normalize(vec3( 1.0, -t, -s));
+    if (face == 1) return normalize(vec3(-1.0, -t,  s));
+    if (face == 2) return normalize(vec3(  s,  1.0,  t));
+    if (face == 3) return normalize(vec3(  s, -1.0, -t));
+    if (face == 4) return normalize(vec3(  s, -t,  1.0));
+    return normalize(vec3(-s, -t, -1.0));
+}
+
+void main(){
+    vec2 texel = 1.0 / uTargetSize;
+    vec3 sum = vec3(0.0);
+    // 2×2 box，每个子样本按 3D 方向采样 → 硬件跨面插值，面边缘连续
+    for (int j = 0; j < 2; j++) {
+        for (int i = 0; i < 2; i++) {
+            vec2 uv = gl_FragCoord.xy / uTargetSize
+                    + (vec2(float(i), float(j)) - 0.5) * texel;
+            vec3 dir = faceToDirection(uFaceIndex, uv);
+            sum += textureLod(uSrc, dir, uSrcLevel).rgb;
+        }
+    }
+    fragColor = vec4(min(sum * 0.25, vec3(65504.0)), 1.0);
+}
+`
 
 export const equirectToCubeFragString = `#version 300 es
 precision highp float;
@@ -800,11 +849,11 @@ export function createEquirectTexture(
     )
 
     // ⑤ 关键参数
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)          // 水平要重复，接缝才连续
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)          // 水平要重复，接缝才连续
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)   // 垂直不重复
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)      // ← 不用 MIPMAP
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR)      // ← 不用 MIPMAP
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
-
+    gl.generateMipmap(gl.TEXTURE_2D)
     gl.bindTexture(gl.TEXTURE_2D, null)
     return tex
 }
@@ -844,11 +893,11 @@ export function createCubeMapFromEquirect(
     }
 
     gl.bindVertexArray(null)
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
-
-    // 生成 mip 链
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)        // ← 必须在 bindTexture 之前
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, target.handle)
     gl.generateMipmap(gl.TEXTURE_CUBE_MAP)
+    const err = gl.getError()
+    if (err) console.error('generateMipmap 失败 0x' + err.toString(16))
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, null)
     gl.bindTexture(gl.TEXTURE_2D, null)
 
