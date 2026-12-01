@@ -749,11 +749,9 @@ void main(){
     vec3 dir = faceToDirection(uFaceIndex, uv);
 
     // 方向 → equirect UV
-    float u = atan(-dir.z, dir.x) / (2.0 * PI) + 0.5;
+    float u = atan(dir.z, dir.x) / (2.0 * PI) + 0.5;
     float v = acos(clamp(dir.y, -1.0, 1.0)) / PI;
-    fragColor=vec4(u,v,0,1);
-    fragColor = vec4(dir * 0.5 + 0.5, 1.0);
-    return;
+
     vec3 color = texture(uEquirect, vec2(u, v)).rgb;
     fragColor = vec4(min(color, vec3(65504.0)), 1.0);
 }
@@ -816,7 +814,7 @@ export function createCubeMapFromEquirect(
     equirectTex: WebGLTexture,
     size: number,
 ): WebGLTexture {
-    const target = new CubeRenderTarget(size, 1)
+    const target = new CubeRenderTarget(size, 1, 'rgba32f')
     target.init(gl)
 
     const material = new Material({})
