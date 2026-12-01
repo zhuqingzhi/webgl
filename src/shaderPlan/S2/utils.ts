@@ -457,7 +457,8 @@ uniform float uSourceHeight;
 uniform sampler2D uEquirect;
 const float PI=3.14159265359;
 const uint SAMPLE_COUNT=2048u;
-
+uniform int uSampleCount;
+uniform float uFaceSeed; 
 vec3 importanceSampleGGX(vec2 Xi, vec3 N, float a) {
     float phi = 2.0 * PI * Xi.x;
     float cosTheta = sqrt((1.0 - Xi.y) / (1.0 + (a * a - 1.0) * Xi.y));
@@ -513,10 +514,13 @@ void main(){
     vec3 sum=vec3(0.);
     float weightSum=0.;
 
-    for(uint i=0u;i<SAMPLE_COUNT;i++){
+    for(uint i=0u;i<uint(uSampleCount);i++){
         vec2 Xi=hammersley(i,SAMPLE_COUNT);
         vec3 H=importanceSampleGGX(Xi,N,a);
         vec3 L=normalize(2.*dot(V,H)*H-V);
+        float ang = uFaceSeed * 6.2831853 + float(i) * 0.618034;
+        float c = cos(ang), s = sin(ang);
+        Xi = vec2(c*Xi.x - s*Xi.y, s*Xi.x + c*Xi.y);
 
         float NdotL=max(dot(N,L),0.);
 
@@ -689,6 +693,8 @@ export function createPrefilteredMap(
         const mipSize = Math.max(1, size >> mip);
         material.uniforms.uRoughness = roughness
         material.uniforms.uTargetSize = mipSize
+        material.uniforms.uSampleCount = mip <= 1 ? 4096 : 1024
+        material.uniforms.uFaceSeed = Math.random() * 100
 
         for (let face = 0; face < 6; face++) {
             target.bindFace(gl, face, mip)
