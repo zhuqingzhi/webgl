@@ -9,6 +9,7 @@ import GUI from "three/examples/jsm/libs/lil-gui.module.min.js";
 import gsap from "gsap";
 import { BloomPass, CubeMapPass, EffectComposer, OutputPass, RenderPass, ShaderPass } from "./shaderPlan/S2/Pass";
 import { HDRLoader } from "./shaderPlan/S2/hdrLoader";
+import { vec3 } from "gl-matrix";
 
 
 const canvas = document.getElementById("canvas")! as HTMLCanvasElement;
@@ -122,7 +123,9 @@ const obj = {
   uHasPrefilteredMap: true,
   dirLight: true,
   ambientLight: true,
-  uHasbrdfLUT: true
+  uHasbrdfLUT: true,
+  rotationY: 0,
+  cameraPos: 0
 }
 const sphereParam = createSphere(5, 30, 30)
 const sphereGeo = new Geometry(sphereParam)
@@ -133,21 +136,7 @@ const sphereMat1 = new MeshStandardMaterial({
   roughness: 0.06,
 })
 
-const cubeMap = new CubeTexture({
-  // faces: createDebugCubemap(),
-  faces: createSkyCubemap(128),
-  size: 128,
-})
-cubeMap.init(renderer.gl)
 
-const irradianceMap = createIrradianceMap(renderer.gl, cubeMap, 32)
-sphereMat1.envMap = cubeMap
-sphereMat1.irradianceMap = irradianceMap
-
-const prefilteredMap = createPrefilteredMap(renderer.gl, cubeMap, 128, 8)
-sphereMat1.prefilteredMap = prefilteredMap
-const brdfLUT = createBrdfLUT(renderer.gl, 512)
-sphereMat1.brdfLUT = brdfLUT
 
 gui.add(obj, 'showNormalMap', [true, false]).onChange(val => {
   if (val) {
@@ -157,13 +146,6 @@ gui.add(obj, 'showNormalMap', [true, false]).onChange(val => {
   }
 })
 
-gui.add(obj, 'showIrradianceMap', [true, false]).onChange(val => {
-  if (val) {
-    sphereMat1.irradianceMap = irradianceMap
-  } else {
-    sphereMat1.irradianceMap = undefined
-  }
-})
 
 gui.add(obj, "normalScale", 0, 5, 0.01).onChange(val => {
   sphereMat1.normalScale = val
@@ -183,31 +165,11 @@ gui.add(lightPos, 'z', -5, 5, 0.01).onChange(val => {
   directionalLight.position[2] = val
 })
 
-gui.add(obj, 'envMap', [true, false]).onChange(val => {
-  if (val) {
-    sphereMat1.envMap = cubeMap
-  } else {
-    sphereMat1.envMap = undefined
-  }
-})
-gui.add(obj, 'uHasPrefilteredMap', [true, false]).onChange(val => {
-  if (val) {
-    sphereMat1.prefilteredMap = prefilteredMap
-  } else {
-    sphereMat1.prefilteredMap = undefined
-  }
-})
-gui.add(obj, 'uHasbrdfLUT', [true, false]).onChange(val => {
-  if (val) {
-    sphereMat1.brdfLUT = brdfLUT
-  } else {
-    sphereMat1.brdfLUT = undefined
-  }
-})
+
 
 
 const sphere1 = new Mesh(sphereGeo, sphereMat1)
-sphere1.position = [-2, 0, 0]
+sphere1.position = [0, 0, 0]
 
 const hdrLoader = new HDRLoader()
 
@@ -227,40 +189,16 @@ hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
   const ele = hdrLoader.toCanvas(hdr)
   // document.body.appendChild(ele)
   const equirectTex = createEquirectTexture(renderer.gl, hdr)
-  const cubeMap = createCubeMapFromEquirect(renderer.gl, equirectTex, 1024)
-  const cubeMapPass = new CubeMapPass(cubeMap)
-  effectComposer.addPass(cubeMapPass)
+  const envCube = createCubeMapFromEquirect(renderer.gl, equirectTex, 1024)
+  const irradiance = createIrradianceMap(renderer.gl, envCube, 32)
+  const prefiltered = createPrefilteredMap(renderer.gl, envCube, 1024, 512, 9)
+  const brdfLUT = createBrdfLUT(renderer.gl, 512)
 
-  const cubeFolder = gui.addFolder("cubemap")
-  const cubeObj = {
-    exposure: 0.02,
-    mipLevel: 0,
-    faceIndex: 0,
-    uUseLod: false,
-    uFlipY: false,
-  }
-  cubeMapPass.material.uniforms.uExposure = cubeObj.exposure
-  cubeMapPass.material.uniforms.uMipLevel = cubeObj.mipLevel
-  cubeMapPass.material.uniforms.uFaceIndex = cubeObj.faceIndex
-  cubeMapPass.material.uniforms.uUseLod = cubeObj.uUseLod
+  sphereMat1.envMap = envCube
+  sphereMat1.irradianceMap = irradiance
+  sphereMat1.prefilteredMap = prefiltered
+  sphereMat1.brdfLUT = brdfLUT
 
-  cubeFolder.add(cubeObj, 'exposure', 0.01, 1, 0.01).onChange(val => {
-    cubeMapPass.material.uniforms.uExposure = val
-  })
-  cubeFolder.add(cubeObj, 'mipLevel', [0, 1, 2, 3, 4, 5, 6, 7, 8, 9]).onChange(val => {
-    cubeMapPass.material.uniforms.uMipLevel = val
-
-  })
-  cubeFolder.add(cubeObj, 'faceIndex', [0, 1, 2, 3, 4, 5]).onChange(val => {
-    cubeMapPass.material.uniforms.uFaceIndex = val
-
-  })
-  cubeFolder.add(cubeObj, 'uUseLod', [true, false]).onChange(val => {
-    cubeMapPass.material.uniforms.uUseLod = val
-  })
-  cubeFolder.add(cubeObj, 'uFlipY', [true, false]).onChange(val => {
-    cubeMapPass.material.uniforms.uFlipY = val
-  })
 
 })
 
@@ -277,6 +215,16 @@ gui.add(obj, 'ambientLight', [true, false]).onChange(val => {
   } else {
     scene.pop()
   }
+})
+gui.add(obj, 'rotationY', 0, Math.PI * 2, 0.1).onChange(val => {
+  sphere1.rotation[1] = val
+
+})
+gui.add(obj, 'cameraPos', 0, Math.PI * 2, 0.1).onChange(val => {
+  const x = 15 * Math.cos(val)
+  const z = 15 * Math.sin(val)
+  const pos = vec3.fromValues(x, 0, z)
+  camera.position = pos
 })
 
 const outputPass = new OutputPass()

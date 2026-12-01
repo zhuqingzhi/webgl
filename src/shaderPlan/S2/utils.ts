@@ -529,7 +529,7 @@ void main(){
             weightSum+=NdotL;
         }
     }
-        fragColor=vec4(sum/max(weightSum,0.0001),1.);
+    fragColor=vec4(min(sum/max(weightSum,0.0001),vec3(65504)),1.);
 }
 
 `
@@ -615,8 +615,8 @@ void main(){
 
 `
 
-export function createIrradianceMap(gl: WebGL2RenderingContext, envMap: CubeTexture, size: number) {
-    const target = new CubeRenderTarget(size)
+export function createIrradianceMap(gl: WebGL2RenderingContext, envMap: WebGLTexture, size: number) {
+    const target = new CubeRenderTarget(size, 1, 'rgba16f')
     target.init(gl)
     const material = new Material({})
     material.initShader(gl, QuadVertexString, irradFragString)
@@ -627,8 +627,8 @@ export function createIrradianceMap(gl: WebGL2RenderingContext, envMap: CubeText
     const emptyVao = gl.createVertexArray()
     gl.bindVertexArray(emptyVao)
 
-    envMap.init(gl)
-    envMap.bind(gl, 0)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, envMap)
 
     gl.disable(gl.DEPTH_TEST)
     gl.disable(gl.CULL_FACE)
@@ -650,20 +650,20 @@ export function createIrradianceMap(gl: WebGL2RenderingContext, envMap: CubeText
     return target.handle
 }
 
-export function createPrefilteredMap(gl: WebGL2RenderingContext, envMap: CubeTexture, size: number, maxMip: number) {
-    const target = new CubeRenderTarget(size, maxMip)
+export function createPrefilteredMap(gl: WebGL2RenderingContext, envMap: WebGLTexture, sourceSize: number, size: number, maxMip: number) {
+    const target = new CubeRenderTarget(size, maxMip, 'rgba16f')
     target.init(gl)
 
     const material = new Material({})
     material.initShader(gl, QuadVertexString, prefilterFragString)
     material.uniforms.uEnvMap = 0
-    material.uniforms.uSourceSize = envMap.size
+    material.uniforms.uSourceSize = sourceSize
 
     const emptyVAO = gl.createVertexArray()
     gl.bindVertexArray(emptyVAO)
 
-    envMap.init(gl)
-    envMap.bind(gl, 0)
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, envMap)
 
     gl.disable(gl.DEPTH_TEST)
     gl.disable(gl.CULL_FACE)
@@ -749,7 +749,7 @@ void main(){
     vec3 dir = faceToDirection(uFaceIndex, uv);
 
     // 方向 → equirect UV
-    float u = atan(dir.z, dir.x) / (2.0 * PI) + 0.5;
+    float u = atan(-dir.z, dir.x) / (2.0 * PI) + 0.5;
     float v = acos(clamp(dir.y, -1.0, 1.0)) / PI;
 
     vec3 color = texture(uEquirect, vec2(u, v)).rgb;
@@ -800,7 +800,7 @@ export function createEquirectTexture(
     )
 
     // ⑤ 关键参数
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)          // 水平要重复，接缝才连续
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)          // 水平要重复，接缝才连续
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)   // 垂直不重复
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)      // ← 不用 MIPMAP
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
@@ -814,7 +814,8 @@ export function createCubeMapFromEquirect(
     equirectTex: WebGLTexture,
     size: number,
 ): WebGLTexture {
-    const target = new CubeRenderTarget(size, 1, 'rgba32f')
+    const mipCount = Math.floor(Math.log2(size)) + 1     // 1024 → 11
+    const target = new CubeRenderTarget(size, mipCount, 'rgba16f')
     target.init(gl)
 
     const material = new Material({})
@@ -832,19 +833,23 @@ export function createCubeMapFromEquirect(
     gl.disable(gl.CULL_FACE)
     gl.clearColor(0, 0, 0, 1)
 
+    // 只渲染 mip 0 的 6 个面
     for (let face = 0; face < 6; face++) {
-        target.bindFace(gl, face)
+        target.bindFace(gl, face, 0)
         gl.clear(gl.COLOR_BUFFER_BIT)
-
         gl.useProgram(material.program)
         material.uniforms.uFaceIndex = face
         material.uploadUniforms(gl)
-
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
     }
 
     gl.bindVertexArray(null)
-    target.unbind(gl)
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null)
+
+    // 生成 mip 链
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, target.handle)
+    gl.generateMipmap(gl.TEXTURE_CUBE_MAP)
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, null)
     gl.bindTexture(gl.TEXTURE_2D, null)
 
     return target.handle

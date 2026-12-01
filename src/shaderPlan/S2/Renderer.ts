@@ -204,9 +204,9 @@ export class Renderer {
         }
         mat.uniforms['uTexture'] = unit++
 
-        if (mat.envMap) {
-            mat.envMap.init(this.gl, unit)
-            mat.envMap.bind(this.gl, unit)
+        if (!!mat.envMap) {
+            this.gl.activeTexture(this.gl.TEXTURE0 + unit)
+            this.gl.bindTexture(this.gl.TEXTURE_CUBE_MAP, mat.envMap)
         }
         mat.uniforms['uEnvMap'] = unit++
         mat.uniforms['uHasEnvMap'] = !!mat.envMap

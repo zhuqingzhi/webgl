@@ -33,7 +33,7 @@ export class Material {
     color?: vec3
     type: string = 'Material'
     map?: Texture | WebGLTexture
-    envMap?: Texture | CubeTexture
+    envMap?: Texture | CubeTexture | WebGLTexture
     private warnedUniforms = new Set<string>()
     constructor(params: MaterialParamsType) {
         this.color = params.color ?? [1, 1, 1]
@@ -758,7 +758,7 @@ export class MeshStandardMaterial extends Material {
             if(uHasPrefilteredMap){
                 vec3 R=reflect(-V,N);
                 float maxMip=log2(float(textureSize(uPrefilteredMap,0).x));
-                vec3 prefiltered=textureLod(uPrefilteredMap,R,roughness*maxMip).rgb;
+                vec3 prefiltered=textureLod(uPrefilteredMap,R,roughness*(maxMip-1.)).rgb;
                 
                 vec3 specularEnv;
                 if (uHasBrdfLUT) {
