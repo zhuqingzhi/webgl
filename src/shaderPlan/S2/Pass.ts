@@ -502,7 +502,7 @@ export class Map2DPass extends Pass {
         uniform float uExposure;
 
         void main(){
-            vec2 uv=gl_FragCoord.xy/uResolution;
+            vec2 uv=vec2(gl_FragCoord.x,uResolution.y-gl_FragCoord.y)/uResolution;
             vec3 c=texture(uMap,uv).rgb;
             fragColor=vec4(c,1);
         }

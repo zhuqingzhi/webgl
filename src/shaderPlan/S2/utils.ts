@@ -1034,11 +1034,11 @@ export function createBloomedEquirect(gl: WebGL2RenderingContext, equirectTex: W
     rt.bind(gl)
     const compositeMat = new CompositeMaterial({})
     compositeMat.initShader(gl)
-    compositeMat.uniforms.uToneMap = 2;
     compositeMat.uniforms.uSceneTexture = 0
-    compositeMat.uniforms.uBloomTexture = 0
-    compositeMat.uniforms.uIntensity = 0
-    compositeMat.uniforms.uExposure = -2
+    compositeMat.uniforms.uBloomTexture = 1
+    compositeMat.uniforms.uIntensity = 0.2
+    compositeMat.uniforms.uExposure = 0
+    gl.useProgram(compositeMat.program)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, equirectTex)
     gl.activeTexture(gl.TEXTURE1)

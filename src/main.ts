@@ -214,8 +214,8 @@ hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
     cubemappass.material.uniforms.uMipLevel = val
   }) */
 
-  /*   const map2dPass = new Map2DPass(bloomedTex)
-    effectComposer.addPass(map2dPass) */
+  /*  const map2dPass = new Map2DPass(bloomedTex)
+   effectComposer.addPass(map2dPass) */
 })
 
 gui.add(obj, 'dirLight', [true, false]).onChange(val => {
