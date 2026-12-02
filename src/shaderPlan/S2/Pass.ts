@@ -373,7 +373,7 @@ export class EffectComposer {
         if (outputPassIndex > -1) {
             const outputpass = this.passes[outputPassIndex]
             this.passes.splice(outputPassIndex, 1)
-            this.passes.unshift(outputpass)
+            this.passes.push(outputpass)
         }
     }
 
@@ -479,6 +479,57 @@ export class CubeMapPass extends Pass {
             material: this.material,
             inputs: [],
             clear: true,
+        })
+    }
+}
+
+export class Map2DPass extends Pass {
+    vertexString = `#version 300 es
+        void main(){
+            gl_Position=vec4(
+                float(gl_VertexID&1)*2.-1.,
+                float(gl_VertexID>>1)*2.-1.,
+                0,
+                1
+            );
+        }
+    `
+    fragString = `#version 300 es
+        precision highp float;
+        out vec4 fragColor;
+        uniform sampler2D uMap;
+        uniform vec2 uResolution;
+        uniform float uExposure;
+
+        void main(){
+            vec2 uv=gl_FragCoord.xy/uResolution;
+            vec3 c=texture(uMap,uv).rgb;
+            fragColor=vec4(c,1);
+        }
+    `
+    needsSwap: boolean = true
+    constructor(private tex: WebGLTexture, private exposure: number = 1) {
+        super()
+    }
+    init(gl: WebGL2RenderingContext): void {
+        super.init(gl)
+        this.material = new Material({})
+        this.material.initShader(gl, this.vertexString, this.fragString)
+        this.material.uniforms.uResolution = [gl.drawingBufferWidth, gl.drawingBufferHeight]
+        this.material.uniforms.uExposure = this.exposure
+        this.material.uniforms.uMap = 0
+    }
+    render(ctx: PassContext): void {
+        super.run({
+            target: ctx.writeBuffer,
+            inputs: [
+                {
+                    tex: this.tex,
+                    unit: 0
+                }
+            ],
+            material: this.material,
+            clear: true
         })
     }
 }

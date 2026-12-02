@@ -1,5 +1,5 @@
 import { Geometry, Mesh, Object3D, PerspectiveCamera, } from "./shaderPlan/S2/D5"
-import { createBrdfLUT, createCheckerCanvas, createCubeMapFromEquirect, createDebugCubemap, createEquirectTexture, createIrradianceMap, createNormalMapCanvas, createPlane, createPrefilteredMap, createSkyCubemap, createSphere, createWavePlane, createWhiteCanvas } from "./shaderPlan/S2/utils"
+import { createBloomedEquirect, createBrdfLUT, createCheckerCanvas, createCubeMapFromEquirect, createDebugCubemap, createEquirectTexture, createIrradianceMap, createNormalMapCanvas, createPlane, createPrefilteredMap, createSkyCubemap, createSphere, createWavePlane, createWhiteCanvas } from "./shaderPlan/S2/utils"
 import { MeshBasicMaterial, MeshPhongMaterial, MeshStandardMaterial, type PostEffectType } from "./shaderPlan/S2/Materials"
 import { TextureLoader } from "./shaderPlan/S2/Loader";
 import { CubeTexture, Texture } from "./shaderPlan/S2/Textures";
@@ -7,7 +7,7 @@ import { Renderer } from "./shaderPlan/S2/Renderer";
 import { AmbientLight, DirectionalLight, SpotLight } from "./shaderPlan/S2/Light";
 import GUI from "three/examples/jsm/libs/lil-gui.module.min.js";
 import gsap from "gsap";
-import { BloomPass, CubeMapPass, EffectComposer, OutputPass, RenderPass, ShaderPass } from "./shaderPlan/S2/Pass";
+import { BloomPass, CubeMapPass, EffectComposer, Map2DPass, OutputPass, RenderPass, ShaderPass } from "./shaderPlan/S2/Pass";
 import { HDRLoader } from "./shaderPlan/S2/hdrLoader";
 import { vec3 } from "gl-matrix";
 
@@ -189,7 +189,8 @@ hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
   const ele = hdrLoader.toCanvas(hdr)
   // document.body.appendChild(ele)
   const equirectTex = createEquirectTexture(renderer.gl, hdr)
-  const envCube = createCubeMapFromEquirect(renderer.gl, equirectTex, 1024)
+  const bloomedTex = createBloomedEquirect(renderer.gl, equirectTex, 1024)
+  const envCube = createCubeMapFromEquirect(renderer.gl, bloomedTex, 1024)
   const irradiance = createIrradianceMap(renderer.gl, envCube, 32)
   const prefiltered = createPrefilteredMap(
     renderer.gl, equirectTex, hdr.width, hdr.height, 512, 9   // ← 源改成 equirect
@@ -201,7 +202,7 @@ hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
   sphereMat1.prefilteredMap = prefiltered
   sphereMat1.brdfLUT = brdfLUT
 
-  /* const cubemappass = new CubeMapPass(envCube)
+  /* const cubemappass = new CubeMapPass(bloomedTex)
   effectComposer.addPass(cubemappass)
   cubemappass.material.uniforms.uUseLod = true
   cubemappass.material.uniforms.uExposure = 0.1
@@ -212,6 +213,9 @@ hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
   gui.add(cubeObj, 'mipLevel', [0, 1, 2, 3, 4, 5, 6, 7, 8]).onChange(val => {
     cubemappass.material.uniforms.uMipLevel = val
   }) */
+
+  /*   const map2dPass = new Map2DPass(bloomedTex)
+    effectComposer.addPass(map2dPass) */
 })
 
 gui.add(obj, 'dirLight', [true, false]).onChange(val => {

@@ -833,6 +833,8 @@ export type PostEffectType =
     | 'hdrScale'    // 值除以 4
     | 'hdrOver'     // 超 1 标红
     | "srgb"
+    | 'downsample'
+    | 'upsample'
 export class PostProcessMaterial extends Material {
     vertexString = `#version 300 es
         out vec2 vUv;
@@ -1039,6 +1041,28 @@ vec3 linearToSrgb(vec3 color) {
         step(vec3(0.0031308), color)
       );
 }
+
+// 输入 uv 是目标像素中心，uTexel 是源的 1/尺寸
+vec3 downsample(sampler2D src, vec2 uv, vec2 texel){
+    vec3 s = texture(src, uv + texel * vec2(-1,-1)).rgb
+           + texture(src, uv + texel * vec2( 1,-1)).rgb
+           + texture(src, uv + texel * vec2(-1, 1)).rgb
+           + texture(src, uv + texel * vec2( 1, 1)).rgb;
+    return s * 0.25;
+}
+vec3 upsample(sampler2D src, vec2 uv, vec2 texel){
+    vec3 s = texture(src, uv).rgb * 4.0;
+    s += texture(src, uv + texel * vec2(-1, 0)).rgb * 2.0;
+    s += texture(src, uv + texel * vec2( 1, 0)).rgb * 2.0;
+    s += texture(src, uv + texel * vec2( 0,-1)).rgb * 2.0;
+    s += texture(src, uv + texel * vec2( 0, 1)).rgb * 2.0;
+    s += texture(src, uv + texel * vec2(-1,-1)).rgb;
+    s += texture(src, uv + texel * vec2( 1,-1)).rgb;
+    s += texture(src, uv + texel * vec2(-1, 1)).rgb;
+    s += texture(src, uv + texel * vec2( 1, 1)).rgb;
+    return s / 16.0;
+}
+
 void main() {
     vec3 col;
     vec2 texelSize=1./uResolution;
@@ -1084,6 +1108,10 @@ void main() {
         col=hdrOver(vUv);
     }else if(uEffect ==15){
         col=linearToSrgb(texture(uSceneTexture,vUv).rgb);
+    }else if(uEffect ==16){
+        col=downsample(uSceneTexture,vUv,texelSize);
+    }else if(uEffect ==17){
+        col=upsample(uSceneTexture,vUv,texelSize);
     }else{
         col=texture(uSceneTexture,vUv).rgb;
     }

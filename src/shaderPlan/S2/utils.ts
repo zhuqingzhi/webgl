@@ -1,8 +1,9 @@
 import { vec3 } from "gl-matrix"
 import type { Mesh, Object3D } from "./D5"
 import type { CubeTexture } from "./Textures"
-import { Material } from "./Materials"
+import { CompositeMaterial, Material, PostProcessMaterial } from "./Materials"
 import { CubeRenderTarget, RenderTarget } from "./RenderTarget"
+import { EFFECT_MAP } from "./Constants"
 
 export function createShader(gl: WebGL2RenderingContext, source: string, type: WebGLRenderingContextBase['VERTEX_SHADER'] | WebGLRenderingContextBase['FRAGMENT_SHADER']) {
     const shader = gl.createShader(type)
@@ -457,8 +458,7 @@ uniform float uSourceHeight;
 uniform sampler2D uEquirect;
 const float PI=3.14159265359;
 const uint SAMPLE_COUNT=2048u;
-uniform int uSampleCount;
-uniform float uFaceSeed; 
+
 vec3 importanceSampleGGX(vec2 Xi, vec3 N, float a) {
     float phi = 2.0 * PI * Xi.x;
     float cosTheta = sqrt((1.0 - Xi.y) / (1.0 + (a * a - 1.0) * Xi.y));
@@ -514,13 +514,10 @@ void main(){
     vec3 sum=vec3(0.);
     float weightSum=0.;
 
-    for(uint i=0u;i<uint(uSampleCount);i++){
+    for(uint i=0u;i<SAMPLE_COUNT;i++){
         vec2 Xi=hammersley(i,SAMPLE_COUNT);
         vec3 H=importanceSampleGGX(Xi,N,a);
         vec3 L=normalize(2.*dot(V,H)*H-V);
-        float ang = uFaceSeed * 6.2831853 + float(i) * 0.618034;
-        float c = cos(ang), s = sin(ang);
-        Xi = vec2(c*Xi.x - s*Xi.y, s*Xi.x + c*Xi.y);
 
         float NdotL=max(dot(N,L),0.);
 
@@ -534,7 +531,7 @@ void main(){
             float saTexel  = 4.0 * PI / (uSourceWidth * uSourceHeight);
             float saSample = 1. / (float(SAMPLE_COUNT) * pdf + 0.0001);
             float mipLevel = uRoughness == 0. ? 0. : 0.5 * log2(saSample / saTexel);
-
+            mipLevel = max(mipLevel, 1.0);
             sum += textureLod(uEquirect, dirToEquirect(L), mipLevel).rgb * NdotL;
             weightSum += NdotL;
         }
@@ -693,8 +690,6 @@ export function createPrefilteredMap(
         const mipSize = Math.max(1, size >> mip);
         material.uniforms.uRoughness = roughness
         material.uniforms.uTargetSize = mipSize
-        material.uniforms.uSampleCount = mip <= 1 ? 4096 : 1024
-        material.uniforms.uFaceSeed = Math.random() * 100
 
         for (let face = 0; face < 6; face++) {
             target.bindFace(gl, face, mip)
@@ -854,6 +849,7 @@ export function createEquirectTexture(
     }
 
     const tex = gl.createTexture()!
+    gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, tex)
 
     // ④ 显式关掉 Y 翻转
@@ -921,4 +917,136 @@ export function createCubeMapFromEquirect(
     gl.bindTexture(gl.TEXTURE_2D, null)
 
     return target.handle
+}
+
+export function createBloomedEquirect(gl: WebGL2RenderingContext, equirectTex: WebGLTexture, size: number) {
+    const rt1 = new RenderTarget(gl, size, size, 'rgba16f')
+    const emptyVao = gl.createVertexArray()
+    gl.bindVertexArray(emptyVao)
+    // 提取高光
+    const postprocessMat = new PostProcessMaterial({})
+    postprocessMat.initShader(gl)
+    postprocessMat.effect = "bright"
+    postprocessMat.uniforms.uEffect = EFFECT_MAP[postprocessMat.effect]
+    postprocessMat.uniforms.uThreshold = 1
+    postprocessMat.uniforms.uSoftKnee = 0.1
+    postprocessMat.uniforms.uSceneTexture = 0
+    postprocessMat.uniforms.uResolution = [size, size]
+    rt1.bind(gl)
+    gl.useProgram(postprocessMat.program)
+    postprocessMat.uploadUniforms(gl)
+    gl.bindTexture(gl.TEXTURE_2D, equirectTex)
+    gl.disable(gl.DEPTH_TEST)
+    gl.disable(gl.CULL_FACE)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    rt1.unbind(gl)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+
+    // 降采样
+    postprocessMat.effect = "downsample"
+    postprocessMat.uniforms.uEffect = EFFECT_MAP[postprocessMat.effect]
+    postprocessMat.uniforms.uSceneTexture = 0
+    const pingRT1 = new RenderTarget(gl, size / 2, size / 2, 'rgba16f')
+    pingRT1.bind(gl)
+    postprocessMat.uniforms.uResolution = [rt1.width, rt1.height]
+    postprocessMat.uploadUniforms(gl)
+    gl.bindTexture(gl.TEXTURE_2D, rt1.colorTex)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    pingRT1.unbind(gl)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+
+    const pingRT2 = new RenderTarget(gl, size / 4, size / 4, 'rgba16f')
+    pingRT2.bind(gl)
+    postprocessMat.uniforms.uResolution = [pingRT1.width, pingRT1.height]
+    postprocessMat.uploadUniforms(gl)
+    gl.bindTexture(gl.TEXTURE_2D, pingRT1.colorTex)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    pingRT2.unbind(gl)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+
+    const pingRT3 = new RenderTarget(gl, size / 8, size / 8, 'rgba16f')
+    pingRT3.bind(gl)
+    postprocessMat.uniforms.uResolution = [pingRT2.width, pingRT2.height]
+    postprocessMat.uploadUniforms(gl)
+    gl.bindTexture(gl.TEXTURE_2D, pingRT2.colorTex)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    pingRT3.unbind(gl)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+
+    const pingRT4 = new RenderTarget(gl, size / 16, size / 16, 'rgba16f')
+    pingRT4.bind(gl)
+    postprocessMat.uniforms.uResolution = [pingRT3.width, pingRT3.height]
+    postprocessMat.uploadUniforms(gl)
+    gl.bindTexture(gl.TEXTURE_2D, pingRT3.colorTex)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    pingRT4.unbind(gl)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+
+    const pingRT5 = new RenderTarget(gl, size / 32, size / 32, 'rgba16f')
+    pingRT5.bind(gl)
+    postprocessMat.uniforms.uResolution = [pingRT4.width, pingRT4.height]
+    postprocessMat.uploadUniforms(gl)
+    gl.bindTexture(gl.TEXTURE_2D, pingRT4.colorTex)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    pingRT5.unbind(gl)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+
+    // 升采样
+    gl.enable(gl.BLEND)
+    gl.blendFunc(gl.ONE, gl.ONE)
+    postprocessMat.effect = "upsample"
+    postprocessMat.uniforms.uEffect = EFFECT_MAP[postprocessMat.effect]
+    pingRT4.bind(gl)
+    postprocessMat.uniforms.uResolution = [pingRT5.width, pingRT5.height]
+    postprocessMat.uploadUniforms(gl)
+    gl.bindTexture(gl.TEXTURE_2D, pingRT5.colorTex)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    pingRT4.unbind(gl)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+
+    pingRT3.bind(gl)
+    postprocessMat.uniforms.uResolution = [pingRT4.width, pingRT4.height]
+    postprocessMat.uploadUniforms(gl)
+    gl.bindTexture(gl.TEXTURE_2D, pingRT4.colorTex)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    pingRT3.unbind(gl)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+
+    pingRT2.bind(gl)
+    postprocessMat.uniforms.uResolution = [pingRT3.width, pingRT3.height]
+    postprocessMat.uploadUniforms(gl)
+    gl.bindTexture(gl.TEXTURE_2D, pingRT3.colorTex)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    pingRT2.unbind(gl)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+
+    pingRT1.bind(gl)
+    postprocessMat.uniforms.uResolution = [pingRT2.width, pingRT2.height]
+    postprocessMat.uploadUniforms(gl)
+    gl.bindTexture(gl.TEXTURE_2D, pingRT2.colorTex)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    pingRT1.unbind(gl)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+
+    gl.disable(gl.BLEND)
+
+    const rt = new RenderTarget(gl, size, size, 'rgba16f')
+    rt.bind(gl)
+    const compositeMat = new CompositeMaterial({})
+    compositeMat.initShader(gl)
+    compositeMat.uniforms.uToneMap = 2;
+    compositeMat.uniforms.uSceneTexture = 0
+    compositeMat.uniforms.uBloomTexture = 0
+    compositeMat.uniforms.uIntensity = 0
+    compositeMat.uniforms.uExposure = -2
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, equirectTex)
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, pingRT1.colorTex)
+    compositeMat.uploadUniforms(gl)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+    rt.unbind(gl)
+    gl.bindTexture(gl.TEXTURE_2D, null)
+
+    return rt.colorTex
 }

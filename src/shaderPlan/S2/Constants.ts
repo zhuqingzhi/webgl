@@ -17,5 +17,7 @@ export const EFFECT_MAP: Record<PostEffectType, number> = {
     "blurV": 12,
     "hdrScale": 13,
     "hdrOver": 14,
-    'srgb': 15
+    'srgb': 15,
+    downsample: 16,
+    upsample: 17
 }
