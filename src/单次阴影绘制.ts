@@ -110,12 +110,13 @@ void main(){
     vec4 worldPos=uModel*vec4(pos,1);
     vWorldPos=worldPos.xyz;
     vNormal=normalize(uNormalMat*aNormal);
-    vLightClipPos=uLightMVP*worldPos;
+    vLightClipPos=uLightMVP*vec4(pos,1);
     gl_Position=uProjView*worldPos;
 }
 `
 const mainFs = `#version 300 es
 precision highp float;
+precision highp sampler2DShadow;
 const float PI=3.14159265359;
 
 in vec4 vLightClipPos;
@@ -125,12 +126,14 @@ in vec3 vWorldPos;
 uniform vec3 uColor;
 uniform vec3 uLightPos;
 uniform vec3 uCameraPos;
-uniform sampler2D uShadowMap;
 uniform vec2 uShadowMapSize;
 uniform bool uShadowEnabled;
 uniform float uBias;
 uniform float uPcfRadius;
 uniform float uSpecular;
+uniform bool uVogelShadowEnabled;
+uniform sampler2D uShadowMap;
+uniform sampler2DShadow uShadow2DMap;
 
 out vec4 fragColor;
 
@@ -167,7 +170,6 @@ float vogelShadowPCF(){
     if(ndc.x>1.||ndc.x<0.||ndc.y>1.||ndc.y<0.||ndc.z>1.||ndc.z<0.){
         return 1.;
     }
-    float bias=uBias;
     vec2 texel=1./uShadowMapSize;
     float depth=0.;
     float phi=hash12(gl_FragCoord.xy)*2.*PI;
@@ -181,7 +183,13 @@ float vogelShadowPCF(){
     }    
     return depth/16.;
 }
-
+float autoShadowPCF(){
+    vec3 ndc=(vLightClipPos.xyz/vLightClipPos.w)*0.5+0.5;
+    if(ndc.x>1.||ndc.x<0.||ndc.y>1.||ndc.y<0.||ndc.z>1.||ndc.z<0.){
+        return 1.;
+    }
+    return texture(uShadow2DMap,vec3(ndc.xy,ndc.z-uBias));
+}
 
 
 void main(){
@@ -195,9 +203,14 @@ void main(){
     vec3 ambientCol = mix(groundCol, skyCol, n.y * 0.5 + 0.5);
     float ambient = 0.25;
 
-    float shadow=uShadowEnabled?vogelShadowPCF():1.;
-    // float shadow=uShadowEnabled?shadowPCF(vLightClipPos,n,lightDir):1.;
-    // float shadow=shadowPCF(vLightClipPos,n,lightDir);
+    float shadow=0.;
+    if(!uShadowEnabled){
+        shadow=1.;
+    }else if(uVogelShadowEnabled){
+        shadow=vogelShadowPCF();
+    }else{
+        shadow=autoShadowPCF();
+    }
     float diffuse=max(dot(n,lightDir),0.)*shadow;
     float specular=pow(max(dot(n,hal),0.),uSpecular)*shadow;
     
@@ -213,6 +226,7 @@ gl.attachShader(mainProgram, mainFsShader)
 gl.linkProgram(mainProgram)
 gl.useProgram(mainProgram)
 
+
 const uProjViewLoc = gl.getUniformLocation(mainProgram, "uProjView")
 const uModelLoc = gl.getUniformLocation(mainProgram, "uModel")
 const uLightMVPLoc = gl.getUniformLocation(mainProgram, "uLightMVP")
@@ -226,6 +240,31 @@ const uShadowEnabledLoc = gl.getUniformLocation(mainProgram, "uShadowEnabled")
 const uPcfRadiusLoc = gl.getUniformLocation(mainProgram, "uPcfRadius")
 const uBiasLoc = gl.getUniformLocation(mainProgram, "uBias")
 const uSpecularLoc = gl.getUniformLocation(mainProgram, "uSpecular")
+const uVogelShadowEnabledLoc = gl.getUniformLocation(mainProgram, "uVogelShadowEnabled")
+
+const rawSampler = gl.createSampler()
+const compareSampler = gl.createSampler()
+if (!rawSampler || !compareSampler) {
+    throw new Error("创建 shadow sampler 失败")
+}
+
+gl.samplerParameteri(rawSampler, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+gl.samplerParameteri(rawSampler, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+gl.samplerParameteri(rawSampler, gl.TEXTURE_COMPARE_MODE, gl.NONE)
+
+gl.samplerParameteri(compareSampler, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
+gl.samplerParameteri(compareSampler, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
+gl.samplerParameteri(compareSampler, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE)
+gl.samplerParameteri(compareSampler, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL)
+
+for (const sampler of [rawSampler, compareSampler]) {
+    gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+    gl.samplerParameteri(sampler, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+}
+
+const uShadow2DMapLoc = gl.getUniformLocation(mainProgram, "uShadow2DMap")
+gl.uniform1i(uShadowMapLoc, 0)
+gl.uniform1i(uShadow2DMapLoc, 1)
 
 let cameraPos = vec3.fromValues(0, 2, 4)
 
@@ -270,14 +309,16 @@ const obj = {
     lightAngle: 0,
     pcfRadius: 1,
     shadowEnabled: true,
-    specular: 32
+    specular: 32,
+    uVogelShadowEnabled: true
 }
 gui.add(obj, 'shadowEnabled', [true, false])
-gui.add(obj, 'bias', 0, 0.01, 0.0001)
+gui.add(obj, 'bias', 0, 0.3, 0.0001)
 gui.add(obj, 'shadowSize', [512, 1024, 2048])
 gui.add(obj, 'lightAngle', 0, Math.PI * 2, 0.1)
 gui.add(obj, 'pcfRadius', [0, 1, 2])
 gui.add(obj, 'specular', 0, 64)
+gui.add(obj, 'uVogelShadowEnabled', [true, false])
 
 function computeLightPV() {
     const r = Math.sqrt(3 ** 2)
@@ -366,8 +407,16 @@ function render() {
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null)
     gl.useProgram(mainProgram)
+
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, depthTex)
+    gl.bindSampler(0, rawSampler)
+
+    gl.activeTexture(gl.TEXTURE1)
+    gl.bindTexture(gl.TEXTURE_2D, depthTex)
+    gl.bindSampler(1, compareSampler)
+
+    gl.uniform1i(uVogelShadowEnabledLoc, obj.uVogelShadowEnabled ? 1 : 0)
     gl.drawBuffers([gl.BACK]);
     gl.viewport(0, 0, canvas.width, canvas.height)
 
@@ -375,7 +424,9 @@ function render() {
     gl.uniform2fv(uShadowMapSizeLoc, [shadowSize, shadowSize])
     gl.uniform1f(uPcfRadiusLoc, obj.pcfRadius)
     gl.uniform1f(uBiasLoc, obj.bias)
+
     gl.uniform3fv(uCameraPosLoc, cameraPos)
+    gl.uniform3fv(uColorLoc, [0.9, 0.4, 0.2])   // 球
     gl.uniform3fv(uLightPosLoc, lightPos)
 
     gl.bindVertexArray(sphereVo.vao)
@@ -388,6 +439,7 @@ function render() {
     gl.uniformMatrix4fv(uLightMVPLoc, false, planeLightMVP)
     gl.uniform1f(uSpecularLoc, 0)
     gl.uniformMatrix4fv(uModelLoc, false, planeModelMatrix)
+    gl.uniform3fv(uColorLoc, [0.45, 0.45, 0.45]) // 地面
     gl.drawElements(gl.TRIANGLES, planeVO.count, gl.UNSIGNED_SHORT, 0)
 
     renderShadowMap()
