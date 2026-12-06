@@ -57,8 +57,8 @@ const lightViewMatrix = mat4.lookAt(m4, lightPos, lookTarget, upDir)
 
 const projectionMatrix = mat4.create()
 const aspect = width / height
-mat4.perspective(projectionMatrix, Math.PI / 3, aspect, 0.1, 20)
-const sphereModelMatrix = mat4.translate(mat4.create(), mat4.create(), [0, 1, 0])
+mat4.perspective(projectionMatrix, Math.PI / 3, aspect, 1, 20)
+const sphereModelMatrix = mat4.translate(mat4.create(), mat4.create(), [0, 0.5, 0])
 
 let lightPV = mat4.multiply(mat4.create(), projectionMatrix, lightViewMatrix)
 let sphereLightMVP = mat4.multiply(mat4.create(), lightPV, sphereModelMatrix)
@@ -130,6 +130,7 @@ uniform vec2 uShadowMapSize;
 uniform bool uShadowEnabled;
 uniform float uBias;
 uniform float uPcfRadius;
+uniform float uSpecular;
 
 out vec4 fragColor;
 
@@ -198,7 +199,7 @@ void main(){
     // float shadow=uShadowEnabled?shadowPCF(vLightClipPos,n,lightDir):1.;
     // float shadow=shadowPCF(vLightClipPos,n,lightDir);
     float diffuse=max(dot(n,lightDir),0.)*shadow;
-    float specular=pow(max(dot(n,hal),0.),32.)*shadow;
+    float specular=pow(max(dot(n,hal),0.),uSpecular)*shadow;
     
     fragColor=vec4(uColor*(ambient* ambientCol+diffuse+specular),1);
 }
@@ -224,6 +225,7 @@ const uShadowMapSizeLoc = gl.getUniformLocation(mainProgram, "uShadowMapSize")
 const uShadowEnabledLoc = gl.getUniformLocation(mainProgram, "uShadowEnabled")
 const uPcfRadiusLoc = gl.getUniformLocation(mainProgram, "uPcfRadius")
 const uBiasLoc = gl.getUniformLocation(mainProgram, "uBias")
+const uSpecularLoc = gl.getUniformLocation(mainProgram, "uSpecular")
 
 let cameraPos = vec3.fromValues(0, 2, 4)
 
@@ -234,7 +236,7 @@ gl.uniform3fv(uColorLoc, [0, 1, 0])
 
 
 
-const cameraProj = mat4.perspective(mat4.create(), Math.PI / 3, aspect, 0.1, 20)
+const cameraProj = mat4.perspective(mat4.create(), Math.PI / 3, aspect, 1, 20)
 const cameraView = mat4.lookAt(mat4.create(), cameraPos, lookTarget, upDir)
 const viewMatrix = cameraView
 const projView = mat4.multiply(mat4.create(), cameraProj, viewMatrix!)
@@ -267,13 +269,15 @@ const obj = {
     shadowSize: 512,
     lightAngle: 0,
     pcfRadius: 1,
-    shadowEnabled: true
+    shadowEnabled: true,
+    specular: 32
 }
 gui.add(obj, 'shadowEnabled', [true, false])
 gui.add(obj, 'bias', 0, 0.01, 0.0001)
 gui.add(obj, 'shadowSize', [512, 1024, 2048])
 gui.add(obj, 'lightAngle', 0, Math.PI * 2, 0.1)
 gui.add(obj, 'pcfRadius', [0, 1, 2])
+gui.add(obj, 'specular', 0, 64)
 
 function computeLightPV() {
     const r = Math.sqrt(3 ** 2)
@@ -377,10 +381,12 @@ function render() {
     gl.bindVertexArray(sphereVo.vao)
     gl.uniformMatrix4fv(uModelLoc, false, sphereModelMatrix)
     gl.uniformMatrix4fv(uLightMVPLoc, false, sphereLightMVP)
+    gl.uniform1f(uSpecularLoc, obj.specular)
     gl.drawElements(gl.TRIANGLES, sphereVo.count, gl.UNSIGNED_SHORT, 0)
 
     gl.bindVertexArray(planeVO.vao)
     gl.uniformMatrix4fv(uLightMVPLoc, false, planeLightMVP)
+    gl.uniform1f(uSpecularLoc, 0)
     gl.uniformMatrix4fv(uModelLoc, false, planeModelMatrix)
     gl.drawElements(gl.TRIANGLES, planeVO.count, gl.UNSIGNED_SHORT, 0)
 
