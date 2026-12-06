@@ -130,6 +130,7 @@ uniform vec2 uShadowMapSize;
 uniform bool uShadowEnabled;
 uniform float uBias;
 uniform float uPcfRadius;
+uniform float uShadowRadius;
 uniform float uSpecular;
 uniform bool uVogelShadowEnabled;
 uniform sampler2D uShadowMap;
@@ -183,12 +184,22 @@ float vogelShadowPCF(){
     }    
     return depth/16.;
 }
-float autoShadowPCF(){
+float hardwarePCF(){
     vec3 ndc=(vLightClipPos.xyz/vLightClipPos.w)*0.5+0.5;
     if(ndc.x>1.||ndc.x<0.||ndc.y>1.||ndc.y<0.||ndc.z>1.||ndc.z<0.){
         return 1.;
     }
-    return texture(uShadow2DMap,vec3(ndc.xy,ndc.z-uBias));
+    vec2 texel = 1.0 / uShadowMapSize;
+    float sum = 0.0;
+    vec2 uv=ndc.xy;
+    float radius=uShadowRadius;
+    float bias=uBias;
+    float ref=ndc.z-uBias;
+    sum += texture(uShadow2DMap, vec3(uv + vec2(-1.0, -1.0) * texel * radius, ref));
+    sum += texture(uShadow2DMap, vec3(uv + vec2( 1.0, -1.0) * texel * radius, ref));
+    sum += texture(uShadow2DMap, vec3(uv + vec2(-1.0,  1.0) * texel * radius, ref));
+    sum += texture(uShadow2DMap, vec3(uv + vec2( 1.0,  1.0) * texel * radius, ref));
+    return sum * 0.25;
 }
 
 
@@ -209,7 +220,7 @@ void main(){
     }else if(uVogelShadowEnabled){
         shadow=vogelShadowPCF();
     }else{
-        shadow=autoShadowPCF();
+        shadow=hardwarePCF();
     }
     float diffuse=max(dot(n,lightDir),0.)*shadow;
     float specular=pow(max(dot(n,hal),0.),uSpecular)*shadow;
@@ -238,6 +249,7 @@ const uShadowMapLoc = gl.getUniformLocation(mainProgram, "uShadowMap")
 const uShadowMapSizeLoc = gl.getUniformLocation(mainProgram, "uShadowMapSize")
 const uShadowEnabledLoc = gl.getUniformLocation(mainProgram, "uShadowEnabled")
 const uPcfRadiusLoc = gl.getUniformLocation(mainProgram, "uPcfRadius")
+const uShadowRadiusLoc = gl.getUniformLocation(mainProgram, "uShadowRadius")
 const uBiasLoc = gl.getUniformLocation(mainProgram, "uBias")
 const uSpecularLoc = gl.getUniformLocation(mainProgram, "uSpecular")
 const uVogelShadowEnabledLoc = gl.getUniformLocation(mainProgram, "uVogelShadowEnabled")
@@ -310,7 +322,8 @@ const obj = {
     pcfRadius: 1,
     shadowEnabled: true,
     specular: 32,
-    uVogelShadowEnabled: true
+    uVogelShadowEnabled: true,
+    uShadowRadius: 0
 }
 gui.add(obj, 'shadowEnabled', [true, false])
 gui.add(obj, 'bias', 0, 0.3, 0.0001)
@@ -318,6 +331,7 @@ gui.add(obj, 'shadowSize', [512, 1024, 2048])
 gui.add(obj, 'lightAngle', 0, Math.PI * 2, 0.1)
 gui.add(obj, 'pcfRadius', [0, 1, 2])
 gui.add(obj, 'specular', 0, 64)
+gui.add(obj, 'uShadowRadius', 0, 2, 0.001)
 gui.add(obj, 'uVogelShadowEnabled', [true, false])
 
 function computeLightPV() {
@@ -423,6 +437,7 @@ function render() {
     gl.uniform1i(uShadowEnabledLoc, obj.shadowEnabled ? 1 : 0)
     gl.uniform2fv(uShadowMapSizeLoc, [shadowSize, shadowSize])
     gl.uniform1f(uPcfRadiusLoc, obj.pcfRadius)
+    gl.uniform1f(uShadowRadiusLoc, obj.uShadowRadius)
     gl.uniform1f(uBiasLoc, obj.bias)
 
     gl.uniform3fv(uCameraPosLoc, cameraPos)
