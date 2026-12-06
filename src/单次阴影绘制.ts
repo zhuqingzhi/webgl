@@ -250,6 +250,52 @@ function computeLightPV() {
     const lightViewMatrix = mat4.lookAt(m4, cameraPos, lookTarget, upDir)
     lightPV = mat4.multiply(mat4.create(), projectionMatrix, lightViewMatrix)
 }
+
+const shadowMapVs = `#version 300 es
+void main(){
+    gl_Position=vec4(
+        float(gl_VertexID&1)*2.-1.,
+        float(gl_VertexID>>1)*2.-1.,
+        0,1
+    );
+}
+`
+const shadowMapFs = `#version 300 es
+precision mediump float;
+uniform sampler2D uDepthMap;
+uniform vec2 uViewportOffset;
+
+out vec4 fragColor;
+void main(){
+    vec2 uv=(gl_FragCoord.xy-uViewportOffset)/256.;
+    float d=texture(uDepthMap,uv).r;
+    d = pow(d, 40.0);
+    fragColor=vec4(vec3(d),1);
+}
+`
+const shadowMapProgram = gl.createProgram()
+const shadowMapVsShader = createShader(gl, gl.VERTEX_SHADER, shadowMapVs)
+const shadowMapFsShader = createShader(gl, gl.FRAGMENT_SHADER, shadowMapFs)
+gl.attachShader(shadowMapProgram, shadowMapVsShader)
+gl.attachShader(shadowMapProgram, shadowMapFsShader)
+gl.linkProgram(shadowMapProgram)
+gl.useProgram(shadowMapProgram)
+const uDepthMapLoc = gl.getUniformLocation(shadowMapProgram, "uDepthMap")
+const uViewportOffsetLoc = gl.getUniformLocation(shadowMapProgram, "uViewportOffset")
+function renderShadowMap() {
+    const width = 256
+    const x = canvas.width - width
+    const y = 0
+    gl.viewport(x, y, 256, 256)
+    gl.useProgram(shadowMapProgram)
+    gl.uniform2fv(uViewportOffsetLoc, [x, y])
+    gl.activeTexture(gl.TEXTURE0)
+    gl.bindTexture(gl.TEXTURE_2D, depthTex)
+    gl.uniform1i(uDepthMapLoc, 0)
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4)
+}
+
+
 function render() {
     gl.clearColor(0, 0, 0, 1)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
@@ -294,6 +340,8 @@ function render() {
     gl.uniformMatrix4fv(uLightMVPLoc, false, planeLightMVP)
     gl.uniformMatrix4fv(uModelLoc, false, planeModelMatrix)
     gl.drawElements(gl.TRIANGLES, planeVO.count, gl.UNSIGNED_SHORT, 0)
+
+    renderShadowMap()
 
     gl.bindTexture(gl.TEXTURE_2D, null)
     gl.bindVertexArray(null)
