@@ -44,7 +44,7 @@ gl.useProgram(shadowProgram)
 const lightMVPLoc = gl.getUniformLocation(shadowProgram, "lightMVP")
 
 const sphere = createSphere(0.5, 30, 30)
-const plane = createPlane(4)
+const plane = createPlane(10)
 
 const sphereVo = createMesh(gl, sphere.vertices, sphere.indices)
 const planeVO = createMesh(gl, plane.vertices, plane.indices)
@@ -58,7 +58,7 @@ const lightViewMatrix = mat4.lookAt(m4, lightPos, lookTarget, upDir)
 const projectionMatrix = mat4.create()
 const aspect = width / height
 mat4.perspective(projectionMatrix, Math.PI / 3, aspect, 0.1, 20)
-const sphereModelMatrix = mat4.translate(mat4.create(), mat4.create(), [0, 0, 0])
+const sphereModelMatrix = mat4.translate(mat4.create(), mat4.create(), [0, 1, 0])
 
 let lightPV = mat4.multiply(mat4.create(), projectionMatrix, lightViewMatrix)
 let sphereLightMVP = mat4.multiply(mat4.create(), lightPV, sphereModelMatrix)
@@ -189,14 +189,18 @@ void main(){
     vec3 viewDir=normalize(uCameraPos-vWorldPos);
     vec3 hal=normalize(lightDir+viewDir);
 
-    float ambient=0.2;
+    vec3 skyCol    = vec3(0.35, 0.45, 0.65);
+    vec3 groundCol = vec3(0.12, 0.10, 0.08);
+    vec3 ambientCol = mix(groundCol, skyCol, n.y * 0.5 + 0.5);
+    float ambient = 0.25;
+
     float shadow=uShadowEnabled?vogelShadowPCF():1.;
     // float shadow=uShadowEnabled?shadowPCF(vLightClipPos,n,lightDir):1.;
     // float shadow=shadowPCF(vLightClipPos,n,lightDir);
     float diffuse=max(dot(n,lightDir),0.)*shadow;
     float specular=pow(max(dot(n,hal),0.),32.)*shadow;
     
-    fragColor=vec4(uColor*(ambient+diffuse+specular),1);
+    fragColor=vec4(uColor*(ambient* ambientCol+diffuse+specular),1);
 }
 `
 const mainProgram = createProgram(gl)
@@ -306,7 +310,7 @@ out vec4 fragColor;
 void main(){
     vec2 uv=(gl_FragCoord.xy-uViewportOffset)/256.;
     float d=texture(uDepthMap,uv).r;
-    d = pow(d, 40.0);
+    d = pow(d, 4.0);
     fragColor=vec4(vec3(d),1);
 }
 `
