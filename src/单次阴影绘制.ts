@@ -116,6 +116,7 @@ void main(){
 `
 const mainFs = `#version 300 es
 precision highp float;
+const float PI=3.14159265359;
 
 in vec4 vLightClipPos;
 in vec3 vNormal;
@@ -155,6 +156,32 @@ float shadowPCF(vec4 lightClipPos,vec3 normal,vec3 lightDir){
     }
     return lit/9.;
 }
+float hash12(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+float vogelShadowPCF(){
+    vec3 ndc=(vLightClipPos.xyz/vLightClipPos.w)*0.5+0.5;
+    if(ndc.x>1.||ndc.x<0.||ndc.y>1.||ndc.y<0.||ndc.z>1.||ndc.z<0.){
+        return 1.;
+    }
+    float bias=uBias;
+    vec2 texel=1./uShadowMapSize;
+    float depth=0.;
+    float phi=hash12(ndc.xy)*2.*PI;
+    for(int i=0;i<16;i++){
+        float angle=float(i)*2.399996323+phi;
+        float r=sqrt((float(i)+0.5)/16.);
+        vec2 dir=vec2(cos(angle),sin(angle));
+        vec2 uv=ndc.xy+r*dir*texel;
+        float texDep=texture(uShadowMap,uv).r;
+        depth+=(ndc.z-uBias<=texDep)?1.:0.;
+    }    
+    return depth/16.;
+}
+
+
 
 void main(){
     vec3 n=normalize(vNormal);
@@ -163,7 +190,8 @@ void main(){
     vec3 hal=normalize(lightDir+viewDir);
 
     float ambient=0.2;
-    float shadow=uShadowEnabled?shadowPCF(vLightClipPos,n,lightDir):1.;
+    float shadow=uShadowEnabled?vogelShadowPCF():1.;
+    // float shadow=uShadowEnabled?shadowPCF(vLightClipPos,n,lightDir):1.;
     // float shadow=shadowPCF(vLightClipPos,n,lightDir);
     float diffuse=max(dot(n,lightDir),0.)*shadow;
     float specular=pow(max(dot(n,hal),0.),32.)*shadow;
@@ -202,7 +230,7 @@ gl.uniform3fv(uColorLoc, [0, 1, 0])
 
 
 
-const cameraProj = mat4.perspective(mat4.create(), Math.PI / 3, aspect, 0.1, 10000)
+const cameraProj = mat4.perspective(mat4.create(), Math.PI / 3, aspect, 0.1, 20)
 const cameraView = mat4.lookAt(mat4.create(), cameraPos, lookTarget, upDir)
 const viewMatrix = cameraView
 const projView = mat4.multiply(mat4.create(), cameraProj, viewMatrix!)
@@ -246,9 +274,17 @@ gui.add(obj, 'pcfRadius', [0, 1, 2])
 function computeLightPV() {
     const x = 4 * Math.sin(obj.lightAngle)
     const z = 4 * Math.cos(obj.lightAngle)
-    cameraPos = vec3.fromValues(x, 2, z)
+    const cameraPos = vec3.fromValues(x, 2, z)
     const lightViewMatrix = mat4.lookAt(m4, cameraPos, lookTarget, upDir)
     lightPV = mat4.multiply(mat4.create(), projectionMatrix, lightViewMatrix)
+}
+
+let lastShadowSize = -1
+function ensureShadowTexture(size: number) {
+    if (size === lastShadowSize) return
+    gl.bindTexture(gl.TEXTURE_2D, depthTex)
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, size, size, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null)
+    lastShadowSize = size
 }
 
 const shadowMapVs = `#version 300 es
@@ -300,6 +336,7 @@ function render() {
     gl.clearColor(0, 0, 0, 1)
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT)
     gl.bindFramebuffer(gl.FRAMEBUFFER, shadowFbo)
+    gl.clear(gl.DEPTH_BUFFER_BIT)
     gl.drawBuffers([gl.NONE])
     gl.readBuffer(gl.NONE)
 
@@ -309,7 +346,7 @@ function render() {
     gl.useProgram(shadowProgram)
     gl.activeTexture(gl.TEXTURE0)
     gl.bindTexture(gl.TEXTURE_2D, depthTex)
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, shadowSize, shadowSize, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null)
+    ensureShadowTexture(shadowSize)
 
     computeLightPV()
     sphereLightMVP = mat4.multiply(mat4.create(), lightPV, sphereModelMatrix)
