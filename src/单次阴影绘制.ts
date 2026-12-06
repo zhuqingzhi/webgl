@@ -49,7 +49,7 @@ const plane = createPlane(4)
 const sphereVo = createMesh(gl, sphere.vertices, sphere.indices)
 const planeVO = createMesh(gl, plane.vertices, plane.indices)
 
-const lightPos: vec3 = [3, 3, 3]
+let lightPos: vec3 = [3, 3, 3]
 const m4: mat4 = mat4.create()
 const lookTarget = [0, 0, 0]
 const upDir = [0, 1, 0]
@@ -57,7 +57,7 @@ const lightViewMatrix = mat4.lookAt(m4, lightPos, lookTarget, upDir)
 
 const projectionMatrix = mat4.create()
 const aspect = width / height
-mat4.perspective(projectionMatrix, Math.PI / 3, aspect, 0.1, 10000)
+mat4.perspective(projectionMatrix, Math.PI / 3, aspect, 0.1, 20)
 const sphereModelMatrix = mat4.translate(mat4.create(), mat4.create(), [0, 0, 0])
 
 let lightPV = mat4.multiply(mat4.create(), projectionMatrix, lightViewMatrix)
@@ -169,12 +169,12 @@ float vogelShadowPCF(){
     float bias=uBias;
     vec2 texel=1./uShadowMapSize;
     float depth=0.;
-    float phi=hash12(ndc.xy)*2.*PI;
+    float phi=hash12(gl_FragCoord.xy)*2.*PI;
     for(int i=0;i<16;i++){
         float angle=float(i)*2.399996323+phi;
         float r=sqrt((float(i)+0.5)/16.);
         vec2 dir=vec2(cos(angle),sin(angle));
-        vec2 uv=ndc.xy+r*dir*texel;
+        vec2 uv=ndc.xy+r*dir*texel*uPcfRadius*2.;
         float texDep=texture(uShadowMap,uv).r;
         depth+=(ndc.z-uBias<=texDep)?1.:0.;
     }    
@@ -272,10 +272,11 @@ gui.add(obj, 'lightAngle', 0, Math.PI * 2, 0.1)
 gui.add(obj, 'pcfRadius', [0, 1, 2])
 
 function computeLightPV() {
-    const x = 4 * Math.sin(obj.lightAngle)
-    const z = 4 * Math.cos(obj.lightAngle)
-    const cameraPos = vec3.fromValues(x, 2, z)
-    const lightViewMatrix = mat4.lookAt(m4, cameraPos, lookTarget, upDir)
+    const r = Math.sqrt(3 ** 2)
+    const x = r * Math.sin(obj.lightAngle)
+    const z = r * Math.cos(obj.lightAngle)
+    lightPos = vec3.fromValues(x, 3, z)
+    const lightViewMatrix = mat4.lookAt(m4, lightPos, lookTarget, upDir)
     lightPV = mat4.multiply(mat4.create(), projectionMatrix, lightViewMatrix)
 }
 
@@ -367,6 +368,7 @@ function render() {
     gl.uniform1f(uPcfRadiusLoc, obj.pcfRadius)
     gl.uniform1f(uBiasLoc, obj.bias)
     gl.uniform3fv(uCameraPosLoc, cameraPos)
+    gl.uniform3fv(uLightPosLoc, lightPos)
 
     gl.bindVertexArray(sphereVo.vao)
     gl.uniformMatrix4fv(uModelLoc, false, sphereModelMatrix)
