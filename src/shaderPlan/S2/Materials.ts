@@ -528,13 +528,13 @@ type StandardMaterialType = {
 }
 export class MeshStandardMaterial extends Material {
     vertexString = `#version 300 es
-        in vec3 aPosition;
+        layout(location=0) in vec3 aPosition;
         in vec3 aNormal;
         in vec2 aUv;
         in vec3 aTangent;
         out vec2 vUv;
         out vec3 vNormal;
-        out vec3 vWorldPos;
+        out vec4 vWorldPos;
         out vec3 vTangent;
         uniform mat4 modelMatrix;
         uniform mat3 normalMatrix;
@@ -542,7 +542,7 @@ export class MeshStandardMaterial extends Material {
         uniform mat4 projectionMatrix;
         void main(){
             vec4 worldPos=modelMatrix*vec4(aPosition,1.);
-            vWorldPos=worldPos.xyz;
+            vWorldPos=worldPos;
             vNormal=normalize(normalMatrix*aNormal);
             gl_Position=projectionMatrix*viewMatrix*worldPos;
             vUv=aUv;
@@ -572,7 +572,7 @@ export class MeshStandardMaterial extends Material {
         uniform float uNormalScale;
 
         in vec3 vNormal;
-        in vec3 vWorldPos;
+        in vec4 vWorldPos;
         uniform vec3 uAmbientColor;
 
         uniform vec3 uCameraPos;
@@ -596,6 +596,34 @@ export class MeshStandardMaterial extends Material {
         uniform bool uHasPrefilteredMap;
         uniform sampler2D uBrdfLUT;
         uniform bool uHasBrdfLUT;
+
+        // 阴影部分
+        struct Shadow{
+            bool enabled;
+            float bias;
+            vec2 mapSize;
+            float radius;
+            sampler2D tex;
+            mat4 lightMVP;
+        };
+        uniform Shadow uShadow;
+        // pcf
+        float shadowPCF(){
+            vec2 texel=1./uShadow.mapSize;
+            vec4 lightClipPos=uShadow.lightMVP*vWorldPos;
+            vec3 ndc=lightClipPos.xyz/lightClipPos.w;
+            if(ndc.x>1.||ndc.x<-1.||ndc.y>1.||ndc.y<-1.||ndc.z>1.||ndc.z<-1.)return 1.;
+            vec3 proj=ndc*0.5+0.5;
+            float lit=0.;
+            for(int i=-1;i<=1;i++){
+                for(int j=-1;j<=1;j++){
+                    vec2 uv=proj.xy+vec2(float(i),float(j))*texel*uShadow.radius;
+                    float depth=texture(uShadow.tex,uv).r;
+                    lit+=(proj.z-uShadow.bias)<depth?1.:0.;
+                }
+            }
+            return lit/9.;
+        }       
         
         // ---- BRDF 三项 ----
         float distributionGGX(vec3 N, vec3 H, float roughness) {
@@ -694,8 +722,6 @@ export class MeshStandardMaterial extends Material {
             return uMaterial.color;
         }
         void main(){
-            vec3 totalDiffuse=vec3(0.);
-            vec3 totalSpecular=vec3(0.);
             vec3 N=normalize(vNormal);
 
             if(uHasNormalMap){
@@ -707,7 +733,7 @@ export class MeshStandardMaterial extends Material {
                 N=normalize(TBN*n);
             }
 
-            vec3 V=normalize(uCameraPos-vWorldPos);
+            vec3 V=normalize(uCameraPos-vWorldPos.xyz);
             vec3 albedo = computeAlbedo();
             float roughness = clamp(uRoughness, 0.001, 1.0);   // ← 坑：clamp 到 0.04
             float metallic  = uMetallic;
@@ -778,7 +804,13 @@ export class MeshStandardMaterial extends Material {
                 ambient+=specularEnv;
             }
 
-            fragColor = vec4(ambient + Lo, 1.0);
+            float shadow=0.;
+            if(uShadow.enabled){
+                // 计算阴影
+                shadow=shadowPCF();
+            }
+
+            fragColor = vec4(ambient + Lo*shadow, 1.0);
         }
     
     `
@@ -1198,4 +1230,17 @@ export class CompositeMaterial extends Material {
         uToneMap: 0,
         uExposure: 1,
     }
+}
+export class MeshDepthMaterial extends Material {
+    vertexString: string = `#version 300 es
+        layout(location=0) in vec3 aPosition;
+        uniform mat4 uLightVP;
+        uniform mat4 uModel;
+        void main(){
+            gl_Position=uLightVP*uModel*vec4(aPosition,1.);
+        }
+    `
+    fragmentString: string = `#version 300 es
+        void main(){}
+    `
 }

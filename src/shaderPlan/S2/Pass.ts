@@ -1,6 +1,6 @@
 
 import { EFFECT_MAP } from "./Constants"
-import type { Camera, Object3D } from "./D5"
+import type { Camera, Object3D } from "./Object3D"
 import { CompositeMaterial, Material, MeshStandardMaterial, PostProcessMaterial } from "./Materials"
 import type { Renderer } from "./Renderer"
 import { RenderTarget } from "./RenderTarget"

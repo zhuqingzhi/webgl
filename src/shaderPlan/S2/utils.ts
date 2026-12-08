@@ -1,5 +1,5 @@
 import { vec3 } from "gl-matrix"
-import type { Mesh, Object3D } from "./D5"
+import type { Mesh, Object3D } from "./Object3D"
 import type { CubeTexture } from "./Textures"
 import { CompositeMaterial, Material, PostProcessMaterial } from "./Materials"
 import { CubeRenderTarget, RenderTarget } from "./RenderTarget"

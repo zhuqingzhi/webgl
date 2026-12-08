@@ -193,7 +193,6 @@ float hardwarePCF(){
     float sum = 0.0;
     vec2 uv=ndc.xy;
     float radius=uShadowRadius;
-    float bias=uBias;
     float ref=ndc.z-uBias;
     sum += texture(uShadow2DMap, vec3(uv + vec2(-1.0, -1.0) * texel * radius, ref));
     sum += texture(uShadow2DMap, vec3(uv + vec2( 1.0, -1.0) * texel * radius, ref));

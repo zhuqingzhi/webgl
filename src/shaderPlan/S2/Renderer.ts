@@ -1,9 +1,9 @@
 import { vec3 } from "gl-matrix"
 import { EFFECT_MAP, MAX_LIGHTS } from "./Constants"
-import type { Camera, Mesh, Object3D } from "./D5"
+import type { Camera, Mesh, Object3D } from "./Object3D"
 import type { AmbientLight, DirectionalLight, SpotLight } from "./Light"
 import { colorToLinear, isMesh } from "./utils"
-import { CompositeMaterial, Material, MeshStandardMaterial, PostProcessMaterial, type MeshPhongMaterial } from "./Materials"
+import { CompositeMaterial, Material, MeshDepthMaterial, MeshStandardMaterial, PostProcessMaterial, type MeshPhongMaterial } from "./Materials"
 import { RenderTarget } from "./RenderTarget"
 
 type RendererParamType = {
@@ -36,6 +36,7 @@ export class Renderer {
     scene!: Object3D[]
     time!: number
     private startTime: number
+    private depthMaterial: MeshDepthMaterial
     constructor(params: RendererParamType) {
         if (!params.el) {
             params.el = document.createElement("canvas")
@@ -52,7 +53,8 @@ export class Renderer {
             console.warn('[Renderer] EXT_color_buffer_float 不可用，将回退 LDR')
         }
         this.startTime = performance.now()
-
+        this.depthMaterial = new MeshDepthMaterial({});
+        this.depthMaterial.initShader(this.gl)
     }
     render(list: Object3D[], camera: Camera) {
         this.time = performance.now() - this.startTime
@@ -72,17 +74,45 @@ export class Renderer {
         directionalLights.forEach(l => {
             l.updateMatrix()
             l.target?.updateMatrix()
-        })
+        });
+        // 保存状态
+        const prevDrawBuffer = this.gl.getParameter(this.gl.DRAW_FRAMEBUFFER_BINDING)
+        const prevReadBuffer = this.gl.getParameter(this.gl.READ_FRAMEBUFFER_BINDING)
+        const prevViewPort = this.gl.getParameter(this.gl.VIEWPORT)
+        // 遍历可投影灯光，更新深度图
 
+        directionalLights.forEach(light => {
+            light.shadow.map.bind(this.gl)
+            this.gl.drawBuffers([this.gl.NONE]);
+            this.gl.readBuffer(this.gl.NONE)
+            this.gl.clearDepth(1)
+            this.gl.clear(this.gl.DEPTH_BUFFER_BIT)
+            for (let i = 0; i < this.scene.length; i++) {
+                const mesh = this.scene[i];
+                if (isMesh(mesh)) {
+                    mesh.updateMatrix()
+                    mesh.geometry.vao = mesh.geometry.init(this.gl, this.depthMaterial.program)
+                    this.gl.useProgram(this.depthMaterial.program)
+                    this.depthMaterial.uniforms.uModel = mesh.worldMatrix
+                    this.depthMaterial.uniforms.uLightVP = light.MVP
+                    this.depthMaterial.uploadUniforms(this.gl)
+                    this.gl.bindVertexArray(mesh.geometry.vao)
+                    this.gl.drawElements(this.gl.TRIANGLES, mesh.geometry.indices.length, this.gl.UNSIGNED_SHORT, 0)
+                }
+            }
+            light.shadow.map.unbind(this.gl)
+        })
+        this.gl.bindFramebuffer(this.gl.DRAW_FRAMEBUFFER, prevDrawBuffer)
+        this.gl.bindFramebuffer(this.gl.READ_FRAMEBUFFER, prevReadBuffer)
+        this.gl.viewport(...prevViewPort)
+        this.clearTextureUnits()
         for (let i = 0; i < this.scene.length; i++) {
             const mesh = this.scene[i];
             if (isMesh(mesh)) {
                 // 资源
                 mesh.material.initShader(this.gl)
 
-                if (!mesh.geometry.vao) {
-                    mesh.geometry.vao = mesh.geometry.init(this.gl, mesh.material.program)
-                }
+                mesh.geometry.vao = mesh.geometry.init(this.gl, mesh.material.program)
                 // 计算
                 mesh.updateMatrix()
                 // 注入
@@ -90,7 +120,19 @@ export class Renderer {
                 this.injectAmbientLightUniforms(mesh, ambientLight)
                 this.injectDirectLightUniforms(mesh, directionalLights)
                 this.injectSpotLightUniforms(mesh, spotLights)
-                this.injectMaterialUniforms(mesh)
+                const texUnit = this.injectMaterialUniforms(mesh) + 1
+
+                // 只上传一个平行光阴影参数
+                directionalLights[0].updateMatrix()
+                mesh.material.uniforms['uShadow.enabled'] = directionalLights[0].shadow.enabled
+                mesh.material.uniforms['uShadow.bias'] = directionalLights[0].shadow.bias
+                mesh.material.uniforms['uShadow.mapSize'] = directionalLights[0].shadow.mapSize
+                mesh.material.uniforms['uShadow.radius'] = directionalLights[0].shadow.radius
+                mesh.material.uniforms['uShadow.enabled'] = directionalLights[0].shadow.enabled
+                this.gl.activeTexture(this.gl.TEXTURE0 + texUnit)
+                this.gl.bindTexture(this.gl.TEXTURE_2D, directionalLights[0].shadow.map.depthTex)
+                mesh.material.uniforms['uShadow.tex'] = texUnit
+                mesh.material.uniforms['uShadow.lightMVP'] = directionalLights[0].MVP
                 this.renderMesh(mesh)
             }
         }
@@ -179,6 +221,7 @@ export class Renderer {
             intens[i] = l.intensity ?? 1
         }
         mesh.material.uniforms.uDirLightCount = count
+
     }
 
     private injectFrameUniforms(mesh: Mesh) {
@@ -238,6 +281,7 @@ export class Renderer {
         }
         mat.uniforms['uHasNormalMap'] = !!mat.normalMap
         mat.uniforms['uNormalMap'] = unit++
+        return unit
     }
     renderMesh(mesh: Mesh) {
 

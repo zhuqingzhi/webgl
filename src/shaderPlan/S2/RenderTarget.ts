@@ -4,7 +4,7 @@ export class RenderTarget {
     height: number
     fbo: WebGLFramebuffer
     colorTex: WebGLTexture
-    depthBuffer: WebGLRenderbuffer
+    depthTex: WebGLTexture
     format: RTFormat
     constructor(gl: WebGL2RenderingContext, width: number, height: number, format: RTFormat = 'rgba8') {
         this.width = width
@@ -29,11 +29,14 @@ export class RenderTarget {
         gl.texImage2D(gl.TEXTURE_2D, 0, f.internal, width, height, 0, gl.RGBA, f.type, null)
         gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, this.colorTex, 0)
 
-        this.depthBuffer = gl.createRenderbuffer()
-        gl.bindRenderbuffer(gl.RENDERBUFFER, this.depthBuffer)
-        gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, width, height)
-        gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, this.depthBuffer)
-
+        this.depthTex = gl.createTexture()
+        gl.bindTexture(gl.TEXTURE_2D, this.depthTex)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE)
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.DEPTH_COMPONENT24, width, height, 0, gl.DEPTH_COMPONENT, gl.UNSIGNED_INT, null)
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, this.depthTex, 0)
         const complete = gl.checkFramebufferStatus(gl.FRAMEBUFFER)
         if (complete !== gl.FRAMEBUFFER_COMPLETE) {
             throw new Error("framebuffer incomplete:0x" + complete.toString(16))

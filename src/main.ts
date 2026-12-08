@@ -1,4 +1,4 @@
-import { Geometry, Mesh, Object3D, PerspectiveCamera, } from "./shaderPlan/S2/D5"
+import { Geometry, Mesh, Object3D, } from "./shaderPlan/S2/Object3D"
 import { createBloomedEquirect, createBrdfLUT, createCheckerCanvas, createCubeMapFromEquirect, createDebugCubemap, createEquirectTexture, createIrradianceMap, createNormalMapCanvas, createPlane, createPrefilteredMap, createSkyCubemap, createSphere, createWavePlane, createWhiteCanvas } from "./shaderPlan/S2/utils"
 import { MeshBasicMaterial, MeshPhongMaterial, MeshStandardMaterial, type PostEffectType } from "./shaderPlan/S2/Materials"
 import { TextureLoader } from "./shaderPlan/S2/Loader";
@@ -10,6 +10,7 @@ import gsap from "gsap";
 import { BloomPass, CubeMapPass, EffectComposer, Map2DPass, OutputPass, RenderPass, ShaderPass } from "./shaderPlan/S2/Pass";
 import { HDRLoader } from "./shaderPlan/S2/hdrLoader";
 import { vec3 } from "gl-matrix";
+import { PerspectiveCamera } from "./shaderPlan/S2/Camera";
 
 
 const canvas = document.getElementById("canvas")! as HTMLCanvasElement;
@@ -25,7 +26,7 @@ const renderer = new Renderer({
   el: canvas
 })
 const camera = new PerspectiveCamera(Math.PI / 3, canvas.width / canvas.height, 0.1, 1000)
-camera.position = [15, 0, 0]
+camera.position = [0, 0, 15]
 
 const textureLoader = new TextureLoader()
 const texture = textureLoader.load("./color.jpg")
@@ -86,7 +87,16 @@ concrete.wrapS = concrete.wrapT = renderer.gl.REPEAT
 const concreteNormalMap = textureLoader.load("/concrete2/textures/herringbone_concrete_tile_03_nor_gl_2k.jpg")
 concreteNormalMap.colorSpace = 'linear'
 concreteNormalMap.format = 'rgba8'
-const planeMat = new MeshPhongMaterial({ procedural: 'none', map: concrete, color: [1, 1, 1], shininess: 32, specular: [0.5, 0.5, 0.5], normalScale: 0.5 })
+/* const planeMat = new MeshPhongMaterial({
+   procedural: 'none', color: [1, 1, 1], 
+   shininess: 32, specular: [0.5, 0.5, 0.5],
+    normalScale: 0.5 }) */
+const planeMat = new MeshStandardMaterial({
+  procedural: 'none',
+  color: [0.5, 0.5, 0.5],   // 深灰金属
+  metallic: 0,
+  roughness: 1,
+})
 const testNormal = new Texture({
   image: createNormalMapCanvas(256, 5),
   wrapS: renderer.gl.REPEAT,
@@ -97,12 +107,13 @@ const testNormal = new Texture({
 })
 testNormal.ready = true
 const glowMat = new MeshBasicMaterial({ color: [5, 4, 3] })
-planeMat.normalMap = concreteNormalMap
+// planeMat.normalMap = concreteNormalMap
 const plane = new Mesh(planeGeo, planeMat)
-plane.position = [0, 0, 0]
+plane.position = [0, 0, -1]
 plane.scale = [10, 10, 10]
 
 const directionalLight = new DirectionalLight([1, 1, 1], 0.3)
+directionalLight.init(renderer.gl)
 directionalLight.position = [2, 0, 5]
 const target = new Object3D()
 target.position = [0, 0, 0]
@@ -125,9 +136,9 @@ const obj = {
   ambientLight: true,
   uHasbrdfLUT: true,
   rotationY: 0,
-  cameraPos: 0
+  cameraPos: 1.6
 }
-const sphereParam = createSphere(5, 30, 30)
+const sphereParam = createSphere(1, 30, 30)
 const sphereGeo = new Geometry(sphereParam)
 const sphereMat1 = new MeshStandardMaterial({
   procedural: 'none',
@@ -155,16 +166,23 @@ gui.add(obj, 'rotateZ', -Math.PI, Math.PI, 0.01).onChange(v => {
   plane.rotation[2] = v
 })
 const lightPos = { x: 2, y: 0, z: 5 }
-gui.add(lightPos, 'x', -5, 5, 0.01).onChange(val => {
+const dirLightShadow = directionalLight.shadow
+const dirLightFolder = gui.addFolder("平行光")
+dirLightFolder.add(lightPos, 'x', -5, 5, 0.01).onChange(val => {
   directionalLight.position[0] = val
 })
-gui.add(lightPos, 'y', -5, 5, 0.01).onChange(val => {
+dirLightFolder.add(lightPos, 'y', -5, 5, 0.01).onChange(val => {
   directionalLight.position[1] = val
 })
-gui.add(lightPos, 'z', -5, 5, 0.01).onChange(val => {
+dirLightFolder.add(lightPos, 'z', -5, 5, 0.01).onChange(val => {
   directionalLight.position[2] = val
 })
-
+dirLightFolder.add(dirLightShadow, 'bias', 0, 0.5, 0.01)
+dirLightFolder.add(dirLightShadow, 'radius', 0, 1, 0.01)
+dirLightFolder.add(dirLightShadow, 'enabled', [true, false])
+dirLightFolder.add(dirLightShadow.mapSize, '0', [512, 1024, 2048]).onChange(val => {
+  dirLightShadow.mapSize = [val, val]
+})
 
 
 
@@ -179,7 +197,8 @@ sphere1Folder.add(sphereMat1, 'metallic', 0, 1, 0.01)
 sphere1Folder.add(sphereMat1, 'roughness', 0, 1, 0.01)
 
 
-const scene = [directionalLight, sphere1, ambientLight]
+
+const scene = [directionalLight, sphere1, plane, ambientLight]
 const effectComposer = new EffectComposer(renderer)
 const renderPass = new RenderPass(scene, camera)
 effectComposer.addPass(renderPass)
@@ -245,8 +264,6 @@ gui.add(obj, 'cameraPos', 0, Math.PI * 2, 0.1).onChange(val => {
 
 const outputPass = new OutputPass()
 effectComposer.addPass(outputPass)
-
-
 
 
 function render() {
