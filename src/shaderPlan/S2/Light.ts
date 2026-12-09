@@ -32,8 +32,8 @@ export class DirectionalLight extends Light {
     }
     init(gl: WebGL2RenderingContext) {
         this.shadow = new LightShadow(gl, {})
-        const width = 20, height = 30;
-        this.shadow.camera = new OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, 0.1, 100)
+        const width = 16, height = 16;
+        this.shadow.camera = new OrthographicCamera(-width / 2, width / 2, height / 2, -height / 2, 1, 20)
     }
     updateMatrix(): void {
         super.updateMatrix()

@@ -48,6 +48,11 @@ export class Renderer {
             throw new Error("未获取到context")
         }
         this.gl = context
+        /* const gl = context;
+
+        console.log("片元着色器:", gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS));
+        console.log("顶点着色器:", gl.getParameter(gl.MAX_VERTEX_TEXTURE_IMAGE_UNITS));
+        console.log("两个阶段合计:", gl.getParameter(gl.MAX_COMBINED_TEXTURE_IMAGE_UNITS)); */
         const floatExt = this.gl.getExtension("EXT_color_buffer_float")
         if (!floatExt) {
             console.warn('[Renderer] EXT_color_buffer_float 不可用，将回退 LDR')
@@ -120,19 +125,23 @@ export class Renderer {
                 this.injectAmbientLightUniforms(mesh, ambientLight)
                 this.injectDirectLightUniforms(mesh, directionalLights)
                 this.injectSpotLightUniforms(mesh, spotLights)
-                const texUnit = this.injectMaterialUniforms(mesh) + 1
-
-                // 只上传一个平行光阴影参数
-                directionalLights[0].updateMatrix()
-                mesh.material.uniforms['uShadow.enabled'] = directionalLights[0].shadow.enabled
-                mesh.material.uniforms['uShadow.bias'] = directionalLights[0].shadow.bias
-                mesh.material.uniforms['uShadow.mapSize'] = directionalLights[0].shadow.mapSize
-                mesh.material.uniforms['uShadow.radius'] = directionalLights[0].shadow.radius
-                mesh.material.uniforms['uShadow.enabled'] = directionalLights[0].shadow.enabled
-                this.gl.activeTexture(this.gl.TEXTURE0 + texUnit)
-                this.gl.bindTexture(this.gl.TEXTURE_2D, directionalLights[0].shadow.map.depthTex)
-                mesh.material.uniforms['uShadow.tex'] = texUnit
-                mesh.material.uniforms['uShadow.lightMVP'] = directionalLights[0].MVP
+                let texUnit = this.injectMaterialUniforms(mesh) + 1
+                // 上传平行光阴影参数
+                const shadowMapUnits = new Int32Array(directionalLights.length)
+                directionalLights.forEach((light, lightIndex) => {
+                    light.updateMatrix()
+                    mesh.material.uniforms[`uDirectionalLightShadow[${lightIndex}].enabled`] = light.shadow.enabled
+                    mesh.material.uniforms[`uDirectionalLightShadow[${lightIndex}].bias`] = light.shadow.bias
+                    mesh.material.uniforms[`uDirectionalLightShadow[${lightIndex}].mapSize`] = light.shadow.mapSize
+                    mesh.material.uniforms[`uDirectionalLightShadow[${lightIndex}].radius`] = light.shadow.radius
+                    mesh.material.uniforms[`uDirectionalLightShadow[${lightIndex}].enabled`] = light.shadow.enabled
+                    this.gl.activeTexture(this.gl.TEXTURE0 + texUnit)
+                    this.gl.bindTexture(this.gl.TEXTURE_2D, light.shadow.map.depthTex)
+                    mesh.material.uniforms[`uDirectionalLightShadow[${lightIndex}].lightMVP`] = light.MVP
+                    shadowMapUnits[lightIndex] = texUnit
+                    texUnit++
+                })
+                mesh.material.uniforms[`uDirectionalLightShadowMap`] = shadowMapUnits
                 this.renderMesh(mesh)
             }
         }
@@ -140,7 +149,7 @@ export class Renderer {
     }
 
     private clearTextureUnits() {
-        for (let i = 0; i < 8; i++) {
+        for (let i = 0; i < 16; i++) {
             this.gl.activeTexture(this.gl.TEXTURE0 + i)
             this.gl.bindTexture(this.gl.TEXTURE_2D, null)
         }

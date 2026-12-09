@@ -130,8 +130,11 @@ export class Material {
 
                 case gl.SAMPLER_2D:
                 case gl.SAMPLER_CUBE:
-                    // value 传纹理单元索引，例如 0,1,2...
-                    gl.uniform1i(location, value)
+                    if (value instanceof Int32Array) {
+                        gl.uniform1iv(location, value);
+                    } else {
+                        gl.uniform1i(location, value);
+                    }
                     break
 
                 // WebGL2 扩展类型（若你用 WebGL2 可继续补齐）
@@ -553,6 +556,7 @@ export class MeshStandardMaterial extends Material {
         precision highp float;
         const int MAX_LIGHTS=8;
         const float PI=3.1415926;
+        const int NUM_DIR_LIGHT_SHADOWS=2;
         out vec4 fragColor;
         uniform vec3 uLightColor[MAX_LIGHTS];
         uniform vec3 uLightPosition[MAX_LIGHTS];
@@ -603,23 +607,32 @@ export class MeshStandardMaterial extends Material {
             float bias;
             vec2 mapSize;
             float radius;
-            sampler2D tex;
             mat4 lightMVP;
         };
-        uniform Shadow uShadow;
+        uniform sampler2D uDirectionalLightShadowMap[NUM_DIR_LIGHT_SHADOWS];
+        uniform Shadow uDirectionalLightShadow[NUM_DIR_LIGHT_SHADOWS];
         // pcf
-        float shadowPCF(){
-            vec2 texel=1./uShadow.mapSize;
-            vec4 lightClipPos=uShadow.lightMVP*vWorldPos;
+        float sampleShadowDepth(int lightIndex,vec2 uv){
+            if(lightIndex==0){
+                return texture(uDirectionalLightShadowMap[0],uv).r;
+            }
+            if(lightIndex==1){
+                return texture(uDirectionalLightShadowMap[1],uv).r;
+            }
+        }
+        float shadowPCF(int lightIndex){
+            Shadow shadow=uDirectionalLightShadow[lightIndex];
+            vec2 texel=1./shadow.mapSize;
+            vec4 lightClipPos=shadow.lightMVP*vWorldPos;
             vec3 ndc=lightClipPos.xyz/lightClipPos.w;
             if(ndc.x>1.||ndc.x<-1.||ndc.y>1.||ndc.y<-1.||ndc.z>1.||ndc.z<-1.)return 1.;
             vec3 proj=ndc*0.5+0.5;
             float lit=0.;
             for(int i=-1;i<=1;i++){
                 for(int j=-1;j<=1;j++){
-                    vec2 uv=proj.xy+vec2(float(i),float(j))*texel*uShadow.radius;
-                    float depth=texture(uShadow.tex,uv).r;
-                    lit+=(proj.z-uShadow.bias)<depth?1.:0.;
+                    vec2 uv=proj.xy+vec2(float(i),float(j))*texel*shadow.radius;
+                    float depth=sampleShadowDepth(lightIndex,uv);
+                    lit+=(proj.z-shadow.bias)<depth?1.:0.;
                 }
             }
             return lit/9.;
@@ -762,7 +775,9 @@ export class MeshStandardMaterial extends Material {
                 vec3 diffuse = kD * albedo / PI;
                 
                 vec3 radiance = uDirectLightColor[i] * uDirectLightIntensity[i];
-                Lo += (diffuse + specular) * radiance * NdotL;
+
+                float shadow=shadowPCF(i);
+                Lo += (diffuse + specular) * radiance * NdotL*shadow;
             }
             
 
@@ -804,13 +819,8 @@ export class MeshStandardMaterial extends Material {
                 ambient+=specularEnv;
             }
 
-            float shadow=0.;
-            if(uShadow.enabled){
-                // 计算阴影
-                shadow=shadowPCF();
-            }
 
-            fragColor = vec4(ambient + Lo*shadow, 1.0);
+            fragColor = vec4(ambient + Lo, 1.0);
         }
     
     `

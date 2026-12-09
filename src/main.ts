@@ -114,10 +114,15 @@ plane.scale = [10, 10, 10]
 
 const directionalLight = new DirectionalLight([1, 1, 1], 0.3)
 directionalLight.init(renderer.gl)
-directionalLight.position = [2, 0, 5]
+directionalLight.position = [2, 2, 5]
 const target = new Object3D()
 target.position = [0, 0, 0]
 directionalLight.target = target
+
+const directionalLight2 = new DirectionalLight([1, 1, 1], 0.3)
+directionalLight2.init(renderer.gl)
+directionalLight2.position = [-2, 2, 5]
+directionalLight2.target = target
 
 const ambientLight = new AmbientLight([1, 1, 1,], 0.3)
 
@@ -138,7 +143,7 @@ const obj = {
   rotationY: 0,
   cameraPos: 1.6
 }
-const sphereParam = createSphere(1, 30, 30)
+const sphereParam = createSphere(0.5, 30, 30)
 const sphereGeo = new Geometry(sphereParam)
 const sphereMat1 = new MeshStandardMaterial({
   procedural: 'none',
@@ -165,7 +170,7 @@ gui.add(obj, "normalScale", 0, 5, 0.01).onChange(val => {
 gui.add(obj, 'rotateZ', -Math.PI, Math.PI, 0.01).onChange(v => {
   plane.rotation[2] = v
 })
-const lightPos = { x: 2, y: 0, z: 5 }
+const lightPos = { x: 2, y: 2, z: 5 }
 const dirLightShadow = directionalLight.shadow
 const dirLightFolder = gui.addFolder("平行光")
 dirLightFolder.add(lightPos, 'x', -5, 5, 0.01).onChange(val => {
@@ -186,8 +191,15 @@ dirLightFolder.add(dirLightShadow.mapSize, '0', [512, 1024, 2048]).onChange(val 
 
 
 
-const sphere1 = new Mesh(sphereGeo, sphereMat1)
-sphere1.position = [0, 0, 0]
+/* const sphere1 = new Mesh(sphereGeo, sphereMat1)
+sphere1.position = [0, 0, 0] */
+
+const spherelist = []
+for (let i = -3; i <= 3; i++) {
+  const sphere = new Mesh(sphereGeo, sphereMat1)
+  sphere.position = [i * 1.2, 0, 0]
+  spherelist.push(sphere)
+}
 
 const hdrLoader = new HDRLoader()
 
@@ -198,7 +210,7 @@ sphere1Folder.add(sphereMat1, 'roughness', 0, 1, 0.01)
 
 
 
-const scene = [directionalLight, sphere1, plane, ambientLight]
+const scene = [directionalLight, directionalLight2, ...spherelist, plane, ambientLight]
 const effectComposer = new EffectComposer(renderer)
 const renderPass = new RenderPass(scene, camera)
 effectComposer.addPass(renderPass)
@@ -252,7 +264,7 @@ gui.add(obj, 'ambientLight', [true, false]).onChange(val => {
   }
 })
 gui.add(obj, 'rotationY', 0, Math.PI * 2, 0.1).onChange(val => {
-  sphere1.rotation[1] = val
+  // sphere1.rotation[1] = val
 
 })
 gui.add(obj, 'cameraPos', 0, Math.PI * 2, 0.1).onChange(val => {
