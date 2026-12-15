@@ -218,7 +218,7 @@ sphere1.position = [0, 0, 0] */
 const spherelist = []
 for (let i = -3; i <= 3; i++) {
   const sphere = new Mesh(sphereGeo, sphereMat1)
-  sphere.position = [i * 1.2, 0, 0]
+  sphere.position = [i * 1.05, 0, 0]
   spherelist.push(sphere)
 }
 
@@ -302,7 +302,8 @@ gui.add(cameraPos, 'z', 0.1, 20, 0.1).onChange(val => {
 })
 const ssaoParams = {
   enabled: false,
-  radius: 0.5
+  radius: 0.5,
+  uAOIntensity: 0.7
 }
 const ssaoFolder = gui.addFolder('ssao')
 ssaoFolder.add(ssaoParams, 'enabled', [true, false]).onChange(val => {
@@ -311,6 +312,9 @@ ssaoFolder.add(ssaoParams, 'enabled', [true, false]).onChange(val => {
 })
 ssaoFolder.add(ssaoParams, 'radius', 0.1, 3).onChange(val => {
   ssao.material.uniforms.uRadius = val
+})
+ssaoFolder.add(ssaoParams, 'uAOIntensity', 0.1, 3).onChange(val => {
+  ssao.material.uniforms.uAOIntensity = val
 })
 
 

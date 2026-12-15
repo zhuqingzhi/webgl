@@ -831,9 +831,11 @@ export class MeshStandardMaterial extends Material {
                 vec3 specularEnv=prefiltered*(F0*0.9+0.1);
                 ambient+=specularEnv;
             }
-            
+            fragColor = vec4(ambient, 1.0);
+            return;
 
             fragColor = vec4(ambient + Lo, 1.0);
+            
         }
     
     `

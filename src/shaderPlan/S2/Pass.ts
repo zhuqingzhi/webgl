@@ -552,6 +552,7 @@ export class SSAOPass extends Pass {
         uniform vec3 uKernel[16];
         uniform float uRadius;
         uniform float uBias;
+        uniform float uAOIntensity;
         out vec4 fragColor;
 
         vec3 viewPos(vec2 uv){
@@ -603,6 +604,8 @@ export class SSAOPass extends Pass {
             }
 
             float ao = 1.0 - occlusion / 16.0;
+            // ao = mix(1.0, ao, 0.7);
+            ao = pow(ao, uAOIntensity);   // 0.4 → 0.53，暗部提亮
             fragColor = vec4(vec3(ao), 1.0);
         }
     `
