@@ -805,8 +805,9 @@ export class MeshStandardMaterial extends Material {
                 vec2 screenUv=gl_FragCoord.xy/uResolution;
                 float ao=texture(uSSAOMap,screenUv).r;
                 ambient*=ao;
-                // fragColor = vec4(vec3(ao), 1.0);
-                // return;
+
+                fragColor = vec4(vec3(ao), 1.0);
+                return;
             }
             
 

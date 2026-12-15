@@ -561,6 +561,10 @@ export class SSAOPass extends Pass {
             vec3 pos=view.xyz/view.w;
             return pos;
         }
+        float linearizeDepth(float d, float n, float f) {
+            float z = d * 2.0 - 1.0;
+            return (2.0 * n * f) / (f + n - z * (f - n));
+        }
         void main(){
             vec2 uv=gl_FragCoord.xy/uResolution;
             vec3 pos=viewPos(uv);
@@ -588,6 +592,18 @@ export class SSAOPass extends Pass {
             }
             float ao=1.-occlusion/16.;
             fragColor=vec4(ao,0,0,1);
+
+            
+
+            // ① 深度图：应该看到球和地面，背景是纯白
+                // float d = texture(uDepth, uv).r;
+// fragColor = vec4(vec3(linearizeDepth(d, 0.1, 1000.0) / 20.0), 1.0);
+
+                // ② 视空间位置：近处亮、远处暗
+                // fragColor = vec4(vec3(-pos.z / 30.0), 1.0);
+
+                // ③ 重建的法线：球是彩色渐变，地面应该是纯绿 (0,1,0)
+                // fragColor = vec4(normal * 0.5 + 0.5, 1.0);
         }
     `
     needsSwap: boolean = true

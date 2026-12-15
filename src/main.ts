@@ -297,21 +297,23 @@ gui.add(obj, 'rotationY', 0, Math.PI * 2, 0.1).onChange(val => {
   const pos = vec3.fromValues(x, 0, z)
   camera.position = pos
 })
+gui.add(cameraPos, 'z', 0.1, 20, 0.1).onChange(val => {
+  camera.position[2] = val
+})
 const ssaoParams = {
   enabled: false,
   radius: 0.5
 }
-gui.add(ssaoParams, 'enabled', [true, false]).onChange(val => {
+const ssaoFolder = gui.addFolder('ssao')
+ssaoFolder.add(ssaoParams, 'enabled', [true, false]).onChange(val => {
   sphereMat1.SSAOEnabled = val
   planeMat.SSAOEnabled = val
 })
-gui.add(ssaoParams, 'radius', 0.1, 3).onChange(val => {
+ssaoFolder.add(ssaoParams, 'radius', 0.1, 3).onChange(val => {
   ssao.material.uniforms.uRadius = val
 })
 
-gui.add(cameraPos, 'z', 0.1, 20, 0.1).onChange(val => {
-  camera.position[2] = val
-})
+
 
 const outputPass = new OutputPass()
 effectComposer.addPass(outputPass)

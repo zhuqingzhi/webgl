@@ -117,7 +117,7 @@ export class Renderer {
                 this.injectAmbientLightUniforms(mesh, ambientLight)
                 this.injectDirectLightUniforms(mesh, directionalLights)
                 this.injectSpotLightUniforms(mesh, spotLights)
-                let texUnit = this.injectMaterialUniforms(mesh) + 1
+                let texUnit = this.injectMaterialUniforms(mesh)
                 // 上传平行光阴影参数
                 const shadowMapUnits = new Int32Array(directionalLights.length)
                 directionalLights.forEach((light, lightIndex) => {
@@ -151,9 +151,9 @@ export class Renderer {
         readBuffer: number
     }) {
         RT.bind(this.gl)
-        if (opts?.drawBuffers)
+        if (opts?.drawBuffers !== undefined)
             this.gl.drawBuffers(opts.drawBuffers);
-        if (opts?.readBuffer)
+        if (opts?.readBuffer !== undefined)
             this.gl.readBuffer(opts.readBuffer)
         this.gl.enable(this.gl.DEPTH_TEST)
         this.gl.clearDepth(1)
