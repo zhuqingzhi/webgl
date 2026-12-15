@@ -110,7 +110,7 @@ testNormal.ready = true
 const glowMat = new MeshBasicMaterial({ color: [5, 4, 3] })
 // planeMat.normalMap = concreteNormalMap
 const plane = new Mesh(planeGeo, planeMat)
-plane.position = [0, 0, -1]
+plane.position = [0, 0, -0.5]
 plane.scale = [10, 10, 10]
 
 const directionalLight = new DirectionalLight([1, 1, 1], 0.3)

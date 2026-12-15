@@ -800,15 +800,13 @@ export class MeshStandardMaterial extends Material {
             } else {
                 diffuseEnv = kD_amb * albedo * uAmbientColor;
             }
-            ambient += diffuseEnv;
+                
             if(uSSAOEnabled){
-                vec2 screenUv=gl_FragCoord.xy/uResolution;
-                float ao=texture(uSSAOMap,screenUv).r;
-                ambient*=ao;
-
-                fragColor = vec4(vec3(ao), 1.0);
-                return;
+                float ao=texture(uSSAOMap,gl_FragCoord.xy/uResolution).r;
+                diffuseEnv*=ao;
             }
+            ambient += diffuseEnv;
+            
             
 
             if(uHasPrefilteredMap){
@@ -833,7 +831,6 @@ export class MeshStandardMaterial extends Material {
                 vec3 specularEnv=prefiltered*(F0*0.9+0.1);
                 ambient+=specularEnv;
             }
-            
             
 
             fragColor = vec4(ambient + Lo, 1.0);

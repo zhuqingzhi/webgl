@@ -566,44 +566,44 @@ export class SSAOPass extends Pass {
             return (2.0 * n * f) / (f + n - z * (f - n));
         }
         void main(){
-            vec2 uv=gl_FragCoord.xy/uResolution;
-            vec3 pos=viewPos(uv);
-            vec2 texel=1./uResolution;
-            // 深度重建法线
-            vec3 pu=viewPos(uv+vec2(texel.x,0));
-            vec3 pv=viewPos(uv+vec2(0,texel.y));
-            vec3 normal=normalize(cross(pu-pos,pv-pos));
-            // 构造TBN，半球采样
-            vec3 randomVec=texture(uNoise,gl_FragCoord.xy/4.).rgb;
-            vec3 tangent=normalize(randomVec-normal*dot(randomVec,normal));
-            vec3 bitangent=cross(normal,tangent);
-            mat3 TBN=mat3(tangent,bitangent,normal);
+            vec2 uv = gl_FragCoord.xy / uResolution;
+            float d = texture(uDepth, uv).r;
 
-            // 半球采样,比较深度
-            float occlusion=0.;
-            for(int i=0;i<16;i++){
-                vec3 samplePos=pos+TBN*uKernel[i]*uRadius;
-                vec4 offset=uProj*vec4(samplePos,1);
-                offset.xy/=offset.w;
-                offset.xy=offset.xy*0.5+0.5;
+            // 天空跳过
+            if (d >= 1.0) { fragColor = vec4(1.0); return; }
 
-                float sampleDepth=viewPos(offset.xy).z;
-                occlusion+=(sampleDepth>=samplePos.z+uBias?1.:0.);
+            vec3 pos = viewPos(uv);
+            vec2 texel = 1.0 / uResolution;
+            vec3 pu = viewPos(uv + vec2(texel.x, 0.0));
+            vec3 pv = viewPos(uv + vec2(0.0, texel.y));
+            vec3 normal = normalize(cross(pu - pos, pv - pos));
+
+            vec3 randomVec = texture(uNoise, gl_FragCoord.xy / 4.0).rgb;
+            vec3 tangent = randomVec - normal * dot(randomVec, normal);
+            // 退化保护：normal 和 randomVec 平行时 tangent 会是零向量
+            if (length(tangent) < 1e-4) tangent = vec3(1.0, 0.0, 0.0);
+            tangent = normalize(tangent);
+            vec3 bitangent = cross(normal, tangent);
+            mat3 TBN = mat3(tangent, bitangent, normal);
+
+            float occlusion = 0.0;
+            for (int i = 0; i < 16; i++) {
+                vec3 samplePos = pos + TBN * uKernel[i] * uRadius;
+                vec4 offset = uProj * vec4(samplePos, 1.0);
+                offset.xy /= offset.w;
+                offset.xy = offset.xy * 0.5 + 0.5;
+
+                // 出屏跳过
+                if (offset.x < 0.0 || offset.x > 1.0 || offset.y < 0.0 || offset.y > 1.0) continue;
+
+                float sampleDepth = viewPos(offset.xy).z;
+                // 距离衰减：远处几何不该遮挡近处采样点
+                float rangeCheck = smoothstep(0.0, 1.0, uRadius / abs(pos.z - sampleDepth));
+                occlusion += (sampleDepth >= samplePos.z + uBias ? 1.0 : 0.0) * rangeCheck;
             }
-            float ao=1.-occlusion/16.;
-            fragColor=vec4(ao,0,0,1);
 
-            
-
-            // ① 深度图：应该看到球和地面，背景是纯白
-                // float d = texture(uDepth, uv).r;
-// fragColor = vec4(vec3(linearizeDepth(d, 0.1, 1000.0) / 20.0), 1.0);
-
-                // ② 视空间位置：近处亮、远处暗
-                // fragColor = vec4(vec3(-pos.z / 30.0), 1.0);
-
-                // ③ 重建的法线：球是彩色渐变，地面应该是纯绿 (0,1,0)
-                // fragColor = vec4(normal * 0.5 + 0.5, 1.0);
+            float ao = 1.0 - occlusion / 16.0;
+            fragColor = vec4(vec3(ao), 1.0);
         }
     `
     needsSwap: boolean = true
@@ -634,7 +634,7 @@ export class SSAOPass extends Pass {
         for (let i = 0; i < 16; i++) {
             const v = vec3.create()
             vec3.normalize(v, vec3.fromValues(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random()))
-            const scale = i / 16;
+            const scale = 0.1 + 0.9 * Math.pow(i / 16, 2);
             vec3.scale(v, v, scale)
             kernel.push(...v)
         }
