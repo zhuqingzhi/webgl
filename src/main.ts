@@ -231,7 +231,7 @@ sphere1Folder.add(sphereMat1, 'roughness', 0, 1, 0.01)
 
 
 
-const scene = [directionalLight, directionalLight2, ...spherelist, plane, ambientLight]
+const scene = [directionalLight, ...spherelist, plane, ambientLight]
 const effectComposer = new EffectComposer(renderer)
 const ssao = new SSAOPass()
 effectComposer.addPass(ssao)
