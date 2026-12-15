@@ -528,6 +528,7 @@ type StandardMaterialType = {
     metallic?: number
     roughness?: number
     irradianceMap?: WebGLTexture
+    envIntensity?: number
 }
 export class MeshStandardMaterial extends Material {
     vertexString = `#version 300 es
@@ -593,6 +594,7 @@ export class MeshStandardMaterial extends Material {
         uniform float uTime;
 
         uniform samplerCube uEnvMap;
+        uniform float uEnvIntensity;
         uniform bool uHasEnvMap;
         uniform samplerCube uIrradianceMap;
         uniform bool uHasIrradianceMap;
@@ -600,6 +602,10 @@ export class MeshStandardMaterial extends Material {
         uniform bool uHasPrefilteredMap;
         uniform sampler2D uBrdfLUT;
         uniform bool uHasBrdfLUT;
+
+        uniform sampler2D uSSAOMap;
+        uniform bool uSSAOEnabled;
+        uniform vec2 uResolution;
 
         // 阴影部分
         struct Shadow{
@@ -790,11 +796,19 @@ export class MeshStandardMaterial extends Material {
 
             if (uHasIrradianceMap) {
                 vec3 irradiance = texture(uIrradianceMap, N).rgb;
-                diffuseEnv = kD_amb * albedo * irradiance;
+                diffuseEnv = kD_amb * albedo * irradiance*uEnvIntensity;
             } else {
                 diffuseEnv = kD_amb * albedo * uAmbientColor;
             }
             ambient += diffuseEnv;
+            if(uSSAOEnabled){
+                vec2 screenUv=gl_FragCoord.xy/uResolution;
+                float ao=texture(uSSAOMap,screenUv).r;
+                ambient*=ao;
+                // fragColor = vec4(vec3(ao), 1.0);
+                // return;
+            }
+            
 
             if(uHasPrefilteredMap){
                 vec3 R=reflect(-V,N);
@@ -818,7 +832,8 @@ export class MeshStandardMaterial extends Material {
                 vec3 specularEnv=prefiltered*(F0*0.9+0.1);
                 ambient+=specularEnv;
             }
-
+            
+            
 
             fragColor = vec4(ambient + Lo, 1.0);
         }
@@ -833,6 +848,8 @@ export class MeshStandardMaterial extends Material {
     irradianceMap?: WebGLTexture
     prefilteredMap?: WebGLTexture
     brdfLUT?: WebGLTexture
+    envIntensity?: number
+    SSAOEnabled: boolean = false
 
     constructor(params: MaterialParamsType & StandardMaterialType) {
         super(params)
@@ -843,10 +860,12 @@ export class MeshStandardMaterial extends Material {
         this.procedural = params.procedural
         this.normalScale = params.normalScale ?? 1
         this.irradianceMap = params.irradianceMap
+        this.envIntensity = params.envIntensity
     }
     syncUniforms(): void {
         super.syncUniforms()
         this.uniforms['uMetallic'] = this.metallic
+        this.uniforms['uEnvIntensity'] = this.envIntensity
         this.uniforms['uRoughness'] = this.roughness
         this.uniforms['uHasNormalMap'] = !!this.normalMap
         this.uniforms['uNormalScale'] = this.normalScale
@@ -854,6 +873,7 @@ export class MeshStandardMaterial extends Material {
         this.uniforms.uProcedural = PROC_MAP[this.procedural ?? 'none']
         this.uniforms.uHasEnvMap = !!(this.envMap)
         this.uniforms.uHasIrradianceMap = !!(this.irradianceMap)
+        this.uniforms.uSSAOEnabled = this.SSAOEnabled
     }
 }
 
@@ -1244,10 +1264,10 @@ export class CompositeMaterial extends Material {
 export class MeshDepthMaterial extends Material {
     vertexString: string = `#version 300 es
         layout(location=0) in vec3 aPosition;
-        uniform mat4 uLightVP;
+        uniform mat4 uMVP;
         uniform mat4 uModel;
         void main(){
-            gl_Position=uLightVP*uModel*vec4(aPosition,1.);
+            gl_Position=uMVP*uModel*vec4(aPosition,1.);
         }
     `
     fragmentString: string = `#version 300 es

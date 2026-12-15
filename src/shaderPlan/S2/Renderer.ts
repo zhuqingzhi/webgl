@@ -1,10 +1,12 @@
 import { vec3 } from "gl-matrix"
 import { EFFECT_MAP, MAX_LIGHTS } from "./Constants"
-import type { Camera, Mesh, Object3D } from "./Object3D"
+import type { Mesh, Object3D } from "./Object3D"
 import type { AmbientLight, DirectionalLight, SpotLight } from "./Light"
 import { colorToLinear, isMesh } from "./utils"
 import { CompositeMaterial, Material, MeshDepthMaterial, MeshStandardMaterial, PostProcessMaterial, type MeshPhongMaterial } from "./Materials"
 import { RenderTarget } from "./RenderTarget"
+import type { Camera } from "./Camera"
+import type { PassContext } from "./Pass"
 
 type RendererParamType = {
     el?: HTMLCanvasElement
@@ -61,7 +63,9 @@ export class Renderer {
         this.depthMaterial = new MeshDepthMaterial({});
         this.depthMaterial.initShader(this.gl)
     }
-    render(list: Object3D[], camera: Camera) {
+    render(list: Object3D[], camera: Camera): void
+    render(list: Object3D[], camera: Camera, textures: PassContext['textures']): void
+    render(list: Object3D[], camera: Camera, textures?: PassContext['textures']) {
         this.time = performance.now() - this.startTime
         this.camera = camera
         this.scene = list
@@ -75,37 +79,25 @@ export class Renderer {
         const ambientLight = this.scene.find(o => o.type === 'AmbientLight') as AmbientLight
         const directionalLights = this.scene.filter(o => o.type === 'DirectionalLight') as DirectionalLight[]
 
+
         spotLights.forEach(l => l.updateMatrix())
         directionalLights.forEach(l => {
             l.updateMatrix()
             l.target?.updateMatrix()
         });
+
         // 保存状态
         const prevDrawBuffer = this.gl.getParameter(this.gl.DRAW_FRAMEBUFFER_BINDING)
         const prevReadBuffer = this.gl.getParameter(this.gl.READ_FRAMEBUFFER_BINDING)
         const prevViewPort = this.gl.getParameter(this.gl.VIEWPORT)
         // 遍历可投影灯光，更新深度图
-
         directionalLights.forEach(light => {
-            light.shadow.map.bind(this.gl)
-            this.gl.drawBuffers([this.gl.NONE]);
-            this.gl.readBuffer(this.gl.NONE)
-            this.gl.clearDepth(1)
-            this.gl.clear(this.gl.DEPTH_BUFFER_BIT)
-            for (let i = 0; i < this.scene.length; i++) {
-                const mesh = this.scene[i];
-                if (isMesh(mesh)) {
-                    mesh.updateMatrix()
-                    mesh.geometry.vao = mesh.geometry.init(this.gl, this.depthMaterial.program)
-                    this.gl.useProgram(this.depthMaterial.program)
-                    this.depthMaterial.uniforms.uModel = mesh.worldMatrix
-                    this.depthMaterial.uniforms.uLightVP = light.MVP
-                    this.depthMaterial.uploadUniforms(this.gl)
-                    this.gl.bindVertexArray(mesh.geometry.vao)
-                    this.gl.drawElements(this.gl.TRIANGLES, mesh.geometry.indices.length, this.gl.UNSIGNED_SHORT, 0)
-                }
-            }
-            light.shadow.map.unbind(this.gl)
+            this.depthMaterial.uniforms.uMVP = light.MVP
+            this.renderOverideMaterial(light.shadow.map, this.depthMaterial, {
+                drawBuffers: [this.gl.NONE],
+                readBuffer: this.gl.NONE
+            })
+
         })
         this.gl.bindFramebuffer(this.gl.DRAW_FRAMEBUFFER, prevDrawBuffer)
         this.gl.bindFramebuffer(this.gl.READ_FRAMEBUFFER, prevReadBuffer)
@@ -142,10 +134,43 @@ export class Renderer {
                     texUnit++
                 })
                 mesh.material.uniforms[`uDirectionalLightShadowMap`] = shadowMapUnits
+                // 注入SSAO
+                if (textures?.get("SSAOMap")) {
+                    this.gl.activeTexture(this.gl.TEXTURE0 + texUnit)
+                    this.gl.bindTexture(this.gl.TEXTURE_2D, textures.get("SSAOMap")!)
+                    mesh.material.uniforms.uSSAOMap = texUnit++
+                }
+
                 this.renderMesh(mesh)
             }
         }
         this.clearTextureUnits()
+    }
+    renderOverideMaterial(RT: RenderTarget, overideMaterial: Material, opts?: {
+        drawBuffers: number[],
+        readBuffer: number
+    }) {
+        RT.bind(this.gl)
+        if (opts?.drawBuffers)
+            this.gl.drawBuffers(opts.drawBuffers);
+        if (opts?.readBuffer)
+            this.gl.readBuffer(opts.readBuffer)
+        this.gl.enable(this.gl.DEPTH_TEST)
+        this.gl.clearDepth(1)
+        this.gl.clear(this.gl.DEPTH_BUFFER_BIT)
+        for (let i = 0; i < this.scene.length; i++) {
+            const mesh = this.scene[i];
+            if (isMesh(mesh)) {
+                mesh.updateMatrix()
+                this.gl.useProgram(overideMaterial.program)
+                mesh.geometry.vao = mesh.geometry.init(this.gl, overideMaterial.program)
+                overideMaterial.uniforms.uModel = mesh.worldMatrix
+                overideMaterial.uploadUniforms(this.gl)
+                this.gl.bindVertexArray(mesh.geometry.vao)
+                this.gl.drawElements(this.gl.TRIANGLES, mesh.geometry.indices.length, this.gl.UNSIGNED_SHORT, 0)
+            }
+        }
+        RT.unbind(this.gl)
     }
 
     private clearTextureUnits() {
@@ -241,6 +266,7 @@ export class Renderer {
         mesh.material.uniforms.normalMatrix = mesh.normalMatrix
         mesh.material.uniforms.uCameraPos = this.camera.position
         mesh.material.uniforms.uTime = this.time
+        mesh.material.uniforms.uResolution = [this.gl.drawingBufferWidth, this.gl.drawingBufferHeight]
     }
     private injectMaterialUniforms(mesh: Mesh) {
         mesh.material.syncUniforms()

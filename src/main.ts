@@ -7,7 +7,7 @@ import { Renderer } from "./shaderPlan/S2/Renderer";
 import { AmbientLight, DirectionalLight, SpotLight } from "./shaderPlan/S2/Light";
 import GUI from "three/examples/jsm/libs/lil-gui.module.min.js";
 import gsap from "gsap";
-import { BloomPass, CubeMapPass, EffectComposer, Map2DPass, OutputPass, RenderPass, ShaderPass } from "./shaderPlan/S2/Pass";
+import { BloomPass, CubeMapPass, EffectComposer, Map2DPass, OutputPass, RenderPass, ShaderPass, SSAOPass } from "./shaderPlan/S2/Pass";
 import { HDRLoader } from "./shaderPlan/S2/hdrLoader";
 import { vec3 } from "gl-matrix";
 import { PerspectiveCamera } from "./shaderPlan/S2/Camera";
@@ -96,6 +96,7 @@ const planeMat = new MeshStandardMaterial({
   color: [0.5, 0.5, 0.5],   // 深灰金属
   metallic: 0,
   roughness: 1,
+  envIntensity: 0.1
 })
 const testNormal = new Texture({
   image: createNormalMapCanvas(256, 5),
@@ -141,8 +142,23 @@ const obj = {
   ambientLight: true,
   uHasbrdfLUT: true,
   rotationY: 0,
-  cameraPos: 1.6
+  envIntensity: 0.1,
+  SSAOEnabled: false
 }
+const cameraPos = {
+  z: 15
+}
+const planeObj = {
+  roughness: 1,
+  metalness: 0
+}
+const planeFolder = gui.addFolder('plane')
+planeFolder.add(planeObj, "roughness", 0, 1, 0.01).onChange(val => {
+  planeMat.roughness = val
+})
+planeFolder.add(planeObj, "metalness", 0, 1, 0.01).onChange(val => {
+  planeMat.metallic = val
+})
 const sphereParam = createSphere(0.5, 30, 30)
 const sphereGeo = new Geometry(sphereParam)
 const sphereMat1 = new MeshStandardMaterial({
@@ -150,6 +166,7 @@ const sphereMat1 = new MeshStandardMaterial({
   color: [0.2, 0.2, 0.2],   // 深灰金属
   metallic: 1,
   roughness: 0.06,
+  envIntensity: 0.1
 })
 
 
@@ -165,6 +182,10 @@ gui.add(obj, 'showNormalMap', [true, false]).onChange(val => {
 
 gui.add(obj, "normalScale", 0, 5, 0.01).onChange(val => {
   sphereMat1.normalScale = val
+})
+gui.add(obj, "envIntensity", 0, 1, 0.01).onChange(val => {
+  sphereMat1.envIntensity = val
+  planeMat.envIntensity = val
 })
 // 加一个绕 Z 轴旋转的控制
 gui.add(obj, 'rotateZ', -Math.PI, Math.PI, 0.01).onChange(v => {
@@ -183,7 +204,7 @@ dirLightFolder.add(lightPos, 'z', -5, 5, 0.01).onChange(val => {
   directionalLight.position[2] = val
 })
 dirLightFolder.add(dirLightShadow, 'bias', 0, 0.5, 0.01)
-dirLightFolder.add(dirLightShadow, 'radius', 0, 1, 0.01)
+dirLightFolder.add(dirLightShadow, 'radius', 0, 5, 0.01)
 dirLightFolder.add(dirLightShadow, 'enabled', [true, false])
 dirLightFolder.add(dirLightShadow.mapSize, '0', [512, 1024, 2048]).onChange(val => {
   dirLightShadow.mapSize = [val, val]
@@ -212,6 +233,8 @@ sphere1Folder.add(sphereMat1, 'roughness', 0, 1, 0.01)
 
 const scene = [directionalLight, directionalLight2, ...spherelist, plane, ambientLight]
 const effectComposer = new EffectComposer(renderer)
+const ssao = new SSAOPass()
+effectComposer.addPass(ssao)
 const renderPass = new RenderPass(scene, camera)
 effectComposer.addPass(renderPass)
 
@@ -232,6 +255,10 @@ hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
   sphereMat1.irradianceMap = irradiance
   sphereMat1.prefilteredMap = prefiltered
   sphereMat1.brdfLUT = brdfLUT
+  planeMat.envMap = envCube
+  planeMat.irradianceMap = irradiance
+  planeMat.prefilteredMap = prefiltered
+  planeMat.brdfLUT = brdfLUT
 
   /* const cubemappass = new CubeMapPass(bloomedTex)
   effectComposer.addPass(cubemappass)
@@ -263,15 +290,27 @@ gui.add(obj, 'ambientLight', [true, false]).onChange(val => {
     scene.pop()
   }
 })
-gui.add(obj, 'rotationY', 0, Math.PI * 2, 0.1).onChange(val => {
-  // sphere1.rotation[1] = val
 
-})
-gui.add(obj, 'cameraPos', 0, Math.PI * 2, 0.1).onChange(val => {
+gui.add(obj, 'rotationY', 0, Math.PI * 2, 0.1).onChange(val => {
   const x = 15 * Math.cos(val)
   const z = 15 * Math.sin(val)
   const pos = vec3.fromValues(x, 0, z)
   camera.position = pos
+})
+const ssaoParams = {
+  enabled: false,
+  radius: 0.5
+}
+gui.add(ssaoParams, 'enabled', [true, false]).onChange(val => {
+  sphereMat1.SSAOEnabled = val
+  planeMat.SSAOEnabled = val
+})
+gui.add(ssaoParams, 'radius', 0.1, 3).onChange(val => {
+  ssao.material.uniforms.uRadius = val
+})
+
+gui.add(cameraPos, 'z', 0.1, 20, 0.1).onChange(val => {
+  camera.position[2] = val
 })
 
 const outputPass = new OutputPass()

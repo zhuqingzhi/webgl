@@ -1,11 +1,13 @@
 
 import { EFFECT_MAP } from "./Constants"
-import type { Camera, Object3D } from "./Object3D"
-import { CompositeMaterial, Material, MeshStandardMaterial, PostProcessMaterial } from "./Materials"
+import type { Object3D } from "./Object3D"
+import { CompositeMaterial, Material, MeshDepthMaterial, MeshStandardMaterial, PostProcessMaterial } from "./Materials"
 import type { Renderer } from "./Renderer"
 import { RenderTarget } from "./RenderTarget"
 import { CubeTexture } from "./Textures"
 import { createIrradianceMap, createSkyCubemap } from "./utils"
+import { mat4, vec3 } from "gl-matrix"
+import type { Camera } from "./Camera"
 
 export interface PassContext {
     readBuffer: RenderTarget
@@ -67,9 +69,7 @@ export class Pass {
 
 export class RenderPass extends Pass {
     enabled: boolean = true
-    renderTarget!: RenderTarget
     needsSwap: boolean = true
-
     constructor(
         private scene: Object3D[],
         private camera: Camera
@@ -78,7 +78,6 @@ export class RenderPass extends Pass {
     }
     init(gl: WebGL2RenderingContext) {
         super.init(gl)
-        if (this.renderTarget) return
         const material = new PostProcessMaterial({})
         material.effect = "none"
         material.initShader(this.gl)
@@ -88,11 +87,10 @@ export class RenderPass extends Pass {
         if (ctx.writeBuffer === null) return
         ctx.writeBuffer.bind(this.gl)
         this.gl.enable(this.gl.DEPTH_TEST)
-        ctx.renderer.render(this.scene, this.camera)
+        ctx.renderer.render(this.scene, this.camera, ctx.textures)
         ctx.writeBuffer.unbind(this.gl)
     }
     setSize(width: number, height: number): void {
-        this.renderTarget.setSize(this.gl, width, height)
     }
 }
 
@@ -360,7 +358,6 @@ export class EffectComposer {
     addPass(pass: Pass) {
         pass.init(this.gl)
         this.passes.push(pass)
-        this.order()
     }
     order() {
         const renderPassIndex = this.passes.findIndex(item => item instanceof RenderPass)
@@ -531,5 +528,154 @@ export class Map2DPass extends Pass {
             material: this.material,
             clear: true
         })
+    }
+}
+
+export class SSAOPass extends Pass {
+    vertexString = `#version 300 es
+        void main(){
+            gl_Position=vec4(
+                float(gl_VertexID&1)*2.-1.,
+                float(gl_VertexID>>1)*2.-1.,
+                0,
+                1
+            );
+        }
+    `
+    fragString = `#version 300 es
+        precision highp float;
+        uniform sampler2D uNoise;
+        uniform sampler2D uDepth;
+        uniform vec2 uResolution;
+        uniform mat4 uInvProj;
+        uniform mat4 uProj;
+        uniform vec3 uKernel[16];
+        uniform float uRadius;
+        uniform float uBias;
+        out vec4 fragColor;
+
+        vec3 viewPos(vec2 uv){
+            float d = texture(uDepth, uv).r;
+            vec4 clip=vec4(uv*2.-1.,d*2.-1.,1.);
+            vec4 view=uInvProj*clip;
+            vec3 pos=view.xyz/view.w;
+            return pos;
+        }
+        void main(){
+            vec2 uv=gl_FragCoord.xy/uResolution;
+            vec3 pos=viewPos(uv);
+            vec2 texel=1./uResolution;
+            // 深度重建法线
+            vec3 pu=viewPos(uv+vec2(texel.x,0));
+            vec3 pv=viewPos(uv+vec2(0,texel.y));
+            vec3 normal=normalize(cross(pu-pos,pv-pos));
+            // 构造TBN，半球采样
+            vec3 randomVec=texture(uNoise,gl_FragCoord.xy/4.).rgb;
+            vec3 tangent=normalize(randomVec-normal*dot(randomVec,normal));
+            vec3 bitangent=cross(normal,tangent);
+            mat3 TBN=mat3(tangent,bitangent,normal);
+
+            // 半球采样,比较深度
+            float occlusion=0.;
+            for(int i=0;i<16;i++){
+                vec3 samplePos=pos+TBN*uKernel[i]*uRadius;
+                vec4 offset=uProj*vec4(samplePos,1);
+                offset.xy/=offset.w;
+                offset.xy=offset.xy*0.5+0.5;
+
+                float sampleDepth=viewPos(offset.xy).z;
+                occlusion+=(sampleDepth>=samplePos.z+uBias?1.:0.);
+            }
+            float ao=1.-occlusion/16.;
+            fragColor=vec4(ao,0,0,1);
+        }
+    `
+    needsSwap: boolean = true
+    depthRT!: RenderTarget
+    depthMaterial!: MeshDepthMaterial
+    noiseTex!: WebGLTexture
+    constructor() {
+        super()
+    }
+    init(gl: WebGL2RenderingContext): void {
+        super.init(gl)
+        this.depthRT = new RenderTarget(gl, gl.drawingBufferWidth, gl.drawingBufferHeight)
+        this.depthMaterial = new MeshDepthMaterial({})
+        this.depthMaterial.initShader(gl)
+        this.material = new Material({})
+        this.material.initShader(gl, this.vertexString, this.fragString)
+        this.material.uniforms.uDepth = 0;
+        this.material.uniforms.uBias = 0.01;
+        this.material.uniforms.uRadius = 0.1
+        this.material.uniforms.uResolution = [gl.drawingBufferWidth, gl.drawingBufferHeight]
+        // 计算采样核
+        const uKernel = this.computeKernel()
+        this.material.uniforms.uKernel = uKernel;
+        this.noiseTex = this.generateNoiseTex(gl)
+    }
+    computeKernel() {
+        const kernel: number[] = []
+        for (let i = 0; i < 16; i++) {
+            const v = vec3.create()
+            vec3.normalize(v, vec3.fromValues(Math.random() * 2 - 1, Math.random() * 2 - 1, Math.random()))
+            const scale = i / 16;
+            vec3.scale(v, v, scale)
+            kernel.push(...v)
+        }
+        return kernel
+    }
+    generateNoiseTex(gl: WebGL2RenderingContext): WebGLTexture {
+        const noise = new Float32Array(4 * 4 * 4)
+
+        for (let i = 0; i < 16; i++) {
+            noise[i * 4] = Math.random() * 2 - 1
+            noise[i * 4 + 1] = Math.random() * 2 - 1
+            noise[i * 4 + 2] = 0
+            noise[i * 4 + 3] = 1
+        }
+
+        const tex = gl.createTexture()
+        if (!tex) throw new Error("创建 SSAO 噪声纹理失败")
+
+        gl.bindTexture(gl.TEXTURE_2D, tex)
+        gl.texImage2D(
+            gl.TEXTURE_2D, 0, gl.RGBA32F, 4, 4, 0,
+            gl.RGBA, gl.FLOAT, noise
+        )
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.REPEAT)
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT)
+        gl.bindTexture(gl.TEXTURE_2D, null)
+
+        return tex
+    }
+    render(ctx: PassContext): void {
+        // 渲染一遍场景
+        if (!ctx.renderer.camera) return
+        ctx.renderer.camera.updateMatrix()
+        ctx.renderer.camera.updateProjectionMatrix()
+        const mvp = mat4.create()
+        mat4.multiply(mvp, ctx.renderer.camera.projectionMatrix, ctx.renderer.camera.matrixWorldInverse)
+        this.depthMaterial.uniforms.uMVP = mvp
+        ctx.renderer.renderOverideMaterial(this.depthRT, this.depthMaterial, {
+            drawBuffers: [this.gl.NONE],
+            readBuffer: this.gl.NONE
+        })
+        this.material.uniforms.uProj = ctx.renderer.camera.projectionMatrix
+        this.material.uniforms.uInvProj = ctx.renderer.camera.projectionMatrixInverse
+        this.material.uniforms.uNoise = 1
+        this.run({
+            target: ctx.writeBuffer,
+            inputs: [
+                {
+                    tex: this.depthRT.depthTex,
+                    unit: 0
+                },
+                { tex: this.noiseTex, unit: 1 }
+            ],
+            material: this.material,
+        })
+        ctx.textures.set("SSAOMap", ctx.writeBuffer.colorTex)
     }
 }

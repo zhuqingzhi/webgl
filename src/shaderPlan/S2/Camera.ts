@@ -6,6 +6,7 @@ export class Camera extends Object3D {
     target: vec3 = vec3.fromValues(0, 0, 0)
     matrixWorldInverse!: mat4
     projectionMatrix!: mat4
+    projectionMatrixInverse!: mat4
     position: vec3 = vec3.fromValues(1, 1, 1)
     needUpdateProjectionMatrix: boolean = false
     needUpdateMatrix: boolean = false
@@ -61,6 +62,7 @@ export class PerspectiveCamera extends Camera {
         this.projectionMatrix = mat4.create()
         const { fov, aspect, near, far } = this
         mat4.perspective(this.projectionMatrix, fov, aspect, near, far)
+        this.projectionMatrixInverse = mat4.invert(mat4.create(), this.projectionMatrix)!
     }
 }
 
@@ -72,5 +74,6 @@ export class OrthographicCamera extends Camera {
         this.projectionMatrix = mat4.create()
         const { left, right, top, bottom, near, far } = this
         mat4.ortho(this.projectionMatrix, left, right, bottom, top, near, far)
+        this.projectionMatrixInverse = mat4.invert(mat4.create(), this.projectionMatrix)!
     }
 }
