@@ -265,9 +265,7 @@ hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
   const shRadiance = projectEquirectSH(hdr)
   const shIrradiance = convolveSH(shRadiance)
   console.log('SH irradiance:', Array.from(shIrradiance))
-  // 传给材质
-  sphereMat1.shCoeffs = shIrradiance
-  planeMat.shCoeffs = shIrradiance
+
 
   gui.add(obj, 'shEnabled', [true, false]).onChange(val => {
     if (val) {

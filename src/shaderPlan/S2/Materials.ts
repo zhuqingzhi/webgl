@@ -894,7 +894,6 @@ export class MeshStandardMaterial extends Material {
         this.uniforms.uHasEnvMap = !!(this.envMap)
         this.uniforms.uHasIrradianceMap = !!(this.irradianceMap)
         this.uniforms.uSSAOEnabled = this.SSAOEnabled
-        this.uniforms.uSH = this.shCoeffs
         this.uniforms.uHasSH = !!this.shCoeffs
         if (this.shCoeffs) this.uniforms.uSH = this.shCoeffs
     }
