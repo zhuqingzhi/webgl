@@ -604,8 +604,8 @@ export class SSAOPass extends Pass {
             }
 
             float ao = 1.0 - occlusion / 16.0;
-            // ao = mix(1.0, ao, 0.7);
-            ao = pow(ao, uAOIntensity);   // 0.4 → 0.53，暗部提亮
+            ao = mix(1.0, ao, uAOIntensity);
+            // ao = pow(ao, uAOIntensity);   // 0.4 → 0.53，暗部提亮
             fragColor = vec4(vec3(ao), 1.0);
         }
     `
@@ -626,6 +626,7 @@ export class SSAOPass extends Pass {
         this.material.uniforms.uDepth = 0;
         this.material.uniforms.uBias = 0.01;
         this.material.uniforms.uRadius = 0.1
+        this.material.uniforms.uAOIntensity = 0.7
         this.material.uniforms.uResolution = [gl.drawingBufferWidth, gl.drawingBufferHeight]
         // 计算采样核
         const uKernel = this.computeKernel()

@@ -11,6 +11,7 @@ import { BloomPass, CubeMapPass, EffectComposer, Map2DPass, OutputPass, RenderPa
 import { HDRLoader } from "./shaderPlan/S2/hdrLoader";
 import { vec3 } from "gl-matrix";
 import { PerspectiveCamera } from "./shaderPlan/S2/Camera";
+import { convolveSH, projectEquirectSH, shBasis } from "./shaderPlan/S9/SH";
 
 
 const canvas = document.getElementById("canvas")! as HTMLCanvasElement;
@@ -143,7 +144,8 @@ const obj = {
   uHasbrdfLUT: true,
   rotationY: 0,
   envIntensity: 0.1,
-  SSAOEnabled: false
+  SSAOEnabled: false,
+  shEnabled: false
 }
 const cameraPos = {
   z: 15
@@ -260,6 +262,22 @@ hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
   planeMat.prefilteredMap = prefiltered
   planeMat.brdfLUT = brdfLUT
 
+  const shRadiance = projectEquirectSH(hdr)
+  const shIrradiance = convolveSH(shRadiance)
+  console.log('SH irradiance:', Array.from(shIrradiance))
+  // 传给材质
+  sphereMat1.shCoeffs = shIrradiance
+  planeMat.shCoeffs = shIrradiance
+
+  gui.add(obj, 'shEnabled', [true, false]).onChange(val => {
+    if (val) {
+      sphereMat1.shCoeffs = shIrradiance
+      planeMat.shCoeffs = shIrradiance
+    } else {
+      sphereMat1.shCoeffs = undefined
+      planeMat.shCoeffs = undefined
+    }
+  })
   /* const cubemappass = new CubeMapPass(bloomedTex)
   effectComposer.addPass(cubemappass)
   cubemappass.material.uniforms.uUseLod = true
@@ -307,6 +325,7 @@ const ssaoParams = {
 }
 const ssaoFolder = gui.addFolder('ssao')
 ssaoFolder.add(ssaoParams, 'enabled', [true, false]).onChange(val => {
+  ssao.enabled = val
   sphereMat1.SSAOEnabled = val
   planeMat.SSAOEnabled = val
 })

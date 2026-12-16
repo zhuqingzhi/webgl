@@ -78,7 +78,10 @@ export class Material {
     }
     uploadUniforms(gl: WebGL2RenderingContext) {
         for (const [name, u] of this.uniformInfoMap) {
-            const value = this.uniforms[name]
+            let value = this.uniforms[name]
+            if (value === undefined && name.endsWith('[0]')) {
+                value = this.uniforms[name.slice(0, -3)]
+            }
             if (value === undefined || value < 0) {
                 if (!this.warnedUniforms.has(name)) {
                     console.warn(`[uniform] shader 声明了 "${name}"，但 uniforms 里值:` + value)
@@ -617,6 +620,8 @@ export class MeshStandardMaterial extends Material {
         };
         uniform sampler2D uDirectionalLightShadowMap[NUM_DIR_LIGHT_SHADOWS];
         uniform Shadow uDirectionalLightShadow[NUM_DIR_LIGHT_SHADOWS];
+        uniform vec3 uSH[9];
+        uniform bool uHasSH;
         // pcf
         float sampleShadowDepth(int lightIndex,vec2 uv){
             if(lightIndex==0){
@@ -740,6 +745,18 @@ export class MeshStandardMaterial extends Material {
             if (uProcedural == 4) return cloud(vUv);
             return uMaterial.color;
         }
+        vec3 shIrradiance(vec3 n) {
+            vec3 r = uSH[0] * 0.282095;
+            r += uSH[1] * 0.488603 * n.y;
+            r += uSH[2] * 0.488603 * n.z;
+            r += uSH[3] * 0.488603 * n.x;
+            r += uSH[4] * 1.092548 * n.x * n.y;
+            r += uSH[5] * 1.092548 * n.y * n.z;
+            r += uSH[6] * 0.315392 * (3.0 * n.z * n.z - 1.0);
+            r += uSH[7] * 1.092548 * n.x * n.z;
+            r += uSH[8] * 0.546274 * (n.x * n.x - n.y * n.y);
+            return max(r, 0.0);
+        }
         void main(){
             vec3 N=normalize(vNormal);
 
@@ -794,9 +811,13 @@ export class MeshStandardMaterial extends Material {
             vec3 ambient=vec3(0);
             vec3 diffuseEnv=vec3(0);
 
-            if (uHasIrradianceMap) {
-                vec3 irradiance = texture(uIrradianceMap, N).rgb;
-                diffuseEnv = kD_amb * albedo * irradiance*uEnvIntensity;
+            vec3 irradiance;
+            if (uHasSH) {
+                irradiance = shIrradiance(N);
+                diffuseEnv = kD_amb * albedo * irradiance * uEnvIntensity;
+            } else if (uHasIrradianceMap) {
+                irradiance = texture(uIrradianceMap, N).rgb;
+                diffuseEnv = kD_amb * albedo * irradiance * uEnvIntensity;
             } else {
                 diffuseEnv = kD_amb * albedo * uAmbientColor;
             }
@@ -848,6 +869,7 @@ export class MeshStandardMaterial extends Material {
     brdfLUT?: WebGLTexture
     envIntensity?: number
     SSAOEnabled: boolean = false
+    shCoeffs?: Float32Array
 
     constructor(params: MaterialParamsType & StandardMaterialType) {
         super(params)
@@ -872,6 +894,9 @@ export class MeshStandardMaterial extends Material {
         this.uniforms.uHasEnvMap = !!(this.envMap)
         this.uniforms.uHasIrradianceMap = !!(this.irradianceMap)
         this.uniforms.uSSAOEnabled = this.SSAOEnabled
+        this.uniforms.uSH = this.shCoeffs
+        this.uniforms.uHasSH = !!this.shCoeffs
+        if (this.shCoeffs) this.uniforms.uSH = this.shCoeffs
     }
 }
 

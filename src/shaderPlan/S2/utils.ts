@@ -4,6 +4,7 @@ import type { CubeTexture } from "./Textures"
 import { CompositeMaterial, Material, PostProcessMaterial } from "./Materials"
 import { CubeRenderTarget, RenderTarget } from "./RenderTarget"
 import { EFFECT_MAP } from "./Constants"
+import { shBasis } from "../S9/SH"
 
 export function createShader(gl: WebGL2RenderingContext, source: string, type: WebGLRenderingContextBase['VERTEX_SHADER'] | WebGLRenderingContextBase['FRAGMENT_SHADER']) {
     const shader = gl.createShader(type)
@@ -1050,3 +1051,25 @@ export function createBloomedEquirect(gl: WebGL2RenderingContext, equirectTex: W
 
     return rt.colorTex
 }
+
+
+function verifyOrtho() {
+    const N = 100000
+    const basis = new Float32Array(9)
+    const sum = new Float64Array(81)
+    for (let i = 0; i < N; i++) {
+        const z = Math.random() * 2 - 1
+        const phi = Math.random() * 2 * Math.PI
+        const r = Math.sqrt(1 - z * z)
+        shBasis(r * Math.cos(phi), r * Math.sin(phi), z, basis)
+        for (let a = 0; a < 9; a++)
+            for (let b = 0; b < 9; b++)
+                sum[a * 9 + b] += basis[a] * basis[b]
+    }
+    const scale = 4 * Math.PI / N
+    const m = Array.from({ length: 9 }, (_, a) =>
+        Array.from({ length: 9 }, (_, b) => (sum[a * 9 + b] * scale).toFixed(2))
+    )
+    console.table(m)
+}
+// verifyOrtho()
