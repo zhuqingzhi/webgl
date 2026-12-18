@@ -246,7 +246,7 @@ hdrLoader.load("/golden_gate_hills_2k.hdr", hdr => {
   // document.body.appendChild(ele)
   const equirectTex = createEquirectTexture(renderer.gl, hdr)
   const bloomedTex = createBloomedEquirect(renderer.gl, equirectTex, 1024)
-  const envCube = createCubeMapFromEquirect(renderer.gl, bloomedTex, 1024)
+  const envCube = createCubeMapFromEquirect(renderer.gl, equirectTex, 1024)
   const irradiance = createIrradianceMap(renderer.gl, envCube, 32)
   const prefiltered = createPrefilteredMap(
     renderer.gl, equirectTex, hdr.width, hdr.height, 512, 9   // ← 源改成 equirect

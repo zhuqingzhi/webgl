@@ -29,8 +29,8 @@ export function projectEquirectSH(hdr: { width: number; height: number; data: Fl
 
         for (let x = 0; x < W; x++) {
             const phi = (((x + 0.5) / W) - 0.5) * 2 * Math.PI
-            const sx = sinT * Math.sin(phi)
-            const sz = sinT * Math.cos(phi)
+            const sx = sinT * Math.cos(phi)      // ← sin 改 cos
+            const sz = -sinT * Math.sin(phi)     // ← cos 改 -sin
 
             shBasis(sx, cosT, sz, basis)
 

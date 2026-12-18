@@ -422,7 +422,6 @@ void main(){
     buildBasis(N,T,B);
 
     vec3 irradiance=vec3(0);
-    float nrSamples=0.;
 
     for(float phi=0.;phi<2.0*PI;phi+=uSampleDelta){
         for(float theta=0.;theta<0.5*PI;theta+=uSampleDelta){
@@ -434,13 +433,13 @@ void main(){
             vec3 tangentSample=vec3(sinTheta*cosPhi,sinTheta*sinPhi,cosTheta);
             // 切线空间->世界空间
             vec3 sampleVec=mat3(T,B,N)*tangentSample;
-
-            irradiance+=texture(uEnvMap,sampleVec).rgb*cosTheta*sinTheta;
-            nrSamples+=1.;
+            // irradiance+=texture(uEnvMap,sampleVec).rgb*cosTheta*sinTheta;
+            irradiance += textureLod(uEnvMap, sampleVec, 0.0).rgb * cosTheta * sinTheta;
         }
     }
     
-    irradiance=PI*irradiance/nrSamples;
+    // irradiance=PI*irradiance/nrSamples;
+    irradiance = irradiance * uSampleDelta * uSampleDelta;
     fragColor=vec4(irradiance,1.);
 }
 `
